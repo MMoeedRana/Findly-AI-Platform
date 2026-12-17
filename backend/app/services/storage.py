@@ -2,6 +2,7 @@
 
 import io
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -86,14 +87,86 @@ class LocalStorage:
         self._safe(key).unlink(missing_ok=True)
 
 
-class CloudStorage:
-    """Placeholder adapter for Cloudinary or Supabase Storage. It needs credentials that are not configured."""
+class StorageError(RuntimeError):
+    """The storage backend failed (network, credentials, quota). The message is safe to show."""
+
+
+KEY_PATTERN = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp)$")
+
+
+class CloudinaryStorage:
+    """Cloudinary adapter. Images are uploaded with type "authenticated", so they have no public URL.
+
+    The API still serves every image through /images/{id}/file after the privacy check, and downloads the bytes
+    from Cloudinary with a signed request. If a file exists in the local upload directory (uploaded before switching
+    providers) it is used first, so local and Cloudinary storage can be mixed safely.
+    """
+
+    def __init__(self, cloud_name: str, api_key: str, api_secret: str, folder: str = "findly", legacy: "LocalStorage | None" = None):
+        if not (cloud_name and api_key and api_secret):
+            raise StorageNotConfigured("Cloudinary needs CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET.")
+        self.opts = {"cloud_name": cloud_name, "api_key": api_key, "api_secret": api_secret, "secure": True}
+        self.folder = folder.strip("/") or "findly"
+        self.legacy = legacy
+
+    def _id(self, key: str) -> tuple[str, str]:
+        if not KEY_PATTERN.match(key):
+            raise ValueError("Invalid storage key")
+        stem, ext = key.rsplit(".", 1)
+        return f"{self.folder}/{stem}", ext
+
+    def save(self, key: str, data: bytes) -> None:
+        import cloudinary.uploader
+        public_id, _ = self._id(key)
+        try:
+            cloudinary.uploader.upload(data, public_id=public_id, type="authenticated", resource_type="image", overwrite=False, unique_filename=False, use_filename=False, **self.opts)
+        except Exception:  # noqa: BLE001 - SDK raises several types; details go to the log only
+            log.exception("Cloudinary upload failed")
+            raise StorageError("Image storage is temporarily unavailable. Please try again.") from None
+
+    def read(self, key: str) -> bytes:
+        if self.legacy and self.legacy.path(key):
+            return self.legacy.read(key)
+        import cloudinary.utils
+        import httpx
+        public_id, ext = self._id(key)
+        try:
+            url = cloudinary.utils.private_download_url(public_id, ext, resource_type="image", type="authenticated", **self.opts)
+            res = httpx.get(url, timeout=20, follow_redirects=True)
+        except Exception:  # noqa: BLE001
+            log.exception("Cloudinary download failed")
+            raise StorageError("Image storage is temporarily unavailable. Please try again.") from None
+        if res.status_code == 404:
+            raise FileNotFoundError(key)
+        if res.status_code != 200:
+            log.error("Cloudinary download returned %s", res.status_code)
+            raise StorageError("Image storage is temporarily unavailable. Please try again.")
+        return res.content
+
+    def path(self, key: str) -> Path | None:
+        return self.legacy.path(key) if self.legacy else None  # cloud files have no local path
+
+    def delete(self, key: str) -> None:
+        if self.legacy and self.legacy.path(key):
+            self.legacy.delete(key)
+            return
+        import cloudinary.uploader
+        public_id, _ = self._id(key)
+        try:
+            cloudinary.uploader.destroy(public_id, type="authenticated", resource_type="image", invalidate=True, **self.opts)
+        except Exception:  # noqa: BLE001
+            log.exception("Cloudinary delete failed")
+            raise StorageError("Image storage is temporarily unavailable. Please try again.") from None
+
+
+class UnsupportedStorage:
+    """Raised for provider names without an adapter (for example supabase)."""
 
     def __init__(self, provider: str):
         self.provider = provider
 
     def _fail(self, *_a, **_k):
-        raise StorageNotConfigured(f"Storage provider '{self.provider}' is not configured. Use STORAGE_PROVIDER=local.")
+        raise StorageNotConfigured(f"Storage provider '{self.provider}' is not supported. Use STORAGE_PROVIDER=local or cloudinary.")
 
     save = read = path = delete = _fail
 
@@ -102,7 +175,10 @@ def get_storage() -> Storage:
     s = get_settings()
     if s.storage_provider == "local":
         return LocalStorage(s.local_upload_directory)
-    return CloudStorage(s.storage_provider)
+    if s.storage_provider == "cloudinary":
+        legacy_dir = Path(s.local_upload_directory)
+        return CloudinaryStorage(s.cloudinary_cloud_name, s.cloudinary_api_key, s.cloudinary_api_secret, s.cloudinary_folder, LocalStorage(str(legacy_dir)) if legacy_dir.is_dir() else None)
+    return UnsupportedStorage(s.storage_provider)
 
 
 def new_storage_key(ext: str) -> str:

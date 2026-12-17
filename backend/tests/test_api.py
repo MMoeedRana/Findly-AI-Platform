@@ -298,3 +298,73 @@ def test_branding_admin_links_cannot_lock_out_and_reset(make_client):
     assert hrefs["/admin"] and hrefs["/admin/branding"] and "/admin/users" in hrefs
     assert admin.post("/api/v1/admin/branding/reset").json()["links"]["admin"][0]["href"] == "/admin"
     assert anon.get("/api/v1/branding").json()["name"] == "Findly AI"
+
+
+# ---------- storage: local and Cloudinary ----------
+class FakeCloud:
+    """Stands in for the Cloudinary SDK and the signed download so no network is used."""
+
+    def __init__(self, monkeypatch):
+        import cloudinary.uploader
+        import httpx
+        self.files, self.calls = {}, []
+        monkeypatch.setattr(cloudinary.uploader, "upload", self.upload)
+        monkeypatch.setattr(cloudinary.uploader, "destroy", self.destroy)
+        monkeypatch.setattr(httpx, "get", self.get)
+
+    def upload(self, data, **opts):
+        self.calls.append(("upload", opts)); self.files[opts["public_id"]] = data
+        if getattr(self, "fail", False):
+            raise RuntimeError("network down")
+
+    def destroy(self, public_id, **opts):
+        self.calls.append(("destroy", {"public_id": public_id, **opts})); self.files.pop(public_id, None)
+
+    def get(self, url, **_):
+        import httpx
+        self.calls.append(("download", url))
+        public_id = next((k for k in self.files if k.split("/")[-1] in url), None)
+        return httpx.Response(200, content=self.files[public_id]) if public_id else httpx.Response(404)
+
+
+def use_cloudinary(monkeypatch, settings_obj):
+    for k, v in (("storage_provider", "cloudinary"), ("cloudinary_cloud_name", "demo"), ("cloudinary_api_key", "key"), ("cloudinary_api_secret", "secret"), ("cloudinary_folder", "findly")):
+        monkeypatch.setattr(settings_obj, k, v)
+
+
+def test_cloudinary_storage_roundtrip_is_private_and_deletes(make_client, category_id, monkeypatch):
+    from app.config import get_settings
+    use_cloudinary(monkeypatch, get_settings()); cloud = FakeCloud(monkeypatch)
+    a = make_client(); a.signup("Alice Khan", "alice@example.com")
+    r = post_report(a, "lost", category_id, [png((200, 30, 30))])
+    assert r.status_code == 201, r.text
+    up = [o for c, o in cloud.calls if c == "upload"][0]
+    assert up["type"] == "authenticated" and up["public_id"].startswith("findly/") and "." not in up["public_id"]
+    image_url = r.json()["images"][0]["url"] if isinstance(r.json()["images"][0], dict) else r.json()["images"][0]
+    served = a.get(image_url if image_url.startswith("/") else "/" + image_url.split("/api/v1", 1)[-1])
+    assert served.status_code == 200 and served.content == png((200, 30, 30)) and served.headers["content-type"] == "image/png"
+    assert "cloudinary" not in r.text.lower()  # the browser never receives a Cloudinary address
+    rid = r.json()["id"]
+    assert a.delete(f"/api/v1/reports/lost/{rid}").status_code == 204
+    assert any(c == "destroy" and o["type"] == "authenticated" for c, o in cloud.calls) and not cloud.files
+
+
+def test_cloudinary_not_configured_and_upload_failure(make_client, category_id, monkeypatch):
+    from app.config import get_settings
+    s = get_settings(); monkeypatch.setattr(s, "storage_provider", "cloudinary")
+    a = make_client(); a.signup("Alice Khan", "alice@example.com")
+    assert post_report(a, "lost", category_id, [png((200, 30, 30))]).status_code == 503
+    use_cloudinary(monkeypatch, s); cloud = FakeCloud(monkeypatch); cloud.fail = True
+    r = post_report(a, "lost", category_id, [png((200, 30, 30))])
+    assert r.status_code == 502 and "network down" not in r.text
+    assert a.get("/api/v1/reports/mine").json()["total"] == 0
+
+
+def test_local_images_still_work_after_switching_to_cloudinary(make_client, category_id, monkeypatch):
+    from app.config import get_settings
+    s = get_settings(); a = make_client(); a.signup("Alice Khan", "alice@example.com")
+    r = post_report(a, "lost", category_id, [png((30, 200, 30))])  # saved on local disk
+    url = r.json()["images"][0]["url"] if isinstance(r.json()["images"][0], dict) else r.json()["images"][0]
+    path = url if url.startswith("/") else "/" + url.split("/api/v1", 1)[-1]
+    use_cloudinary(monkeypatch, s); FakeCloud(monkeypatch)
+    assert a.get(path).status_code == 200  # served from the old local file, no cloud call needed

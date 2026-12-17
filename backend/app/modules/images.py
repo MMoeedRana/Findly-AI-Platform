@@ -1,9 +1,10 @@
 """Image upload, delete and file serving. Files are served by id, never by a client-supplied path."""
 
+import logging
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -12,7 +13,7 @@ from app.deps import get_current_user, get_optional_user
 from app.models import EmbeddingStatus, ItemImage, ReportType, User
 from app.schemas import ImageOut, Kind
 from app.services.reports import EDITABLE, can_view, get_owned, run_processing
-from app.services.storage import ImageRejected, StorageNotConfigured, get_storage, new_storage_key, validate_image
+from app.services.storage import ImageRejected, StorageError, StorageNotConfigured, get_storage, new_storage_key, validate_image
 
 router = APIRouter(prefix="/images", tags=["images"])
 
@@ -29,8 +30,9 @@ async def save_images(db: Session, report, kind: str, files: list[UploadFile]) -
             checked.append((data, validate_image(data)))
         except ImageRejected as exc:
             raise HTTPException(422, str(exc)) from None
-    storage, saved = get_storage(), []
+    saved = []
     try:
+        storage = get_storage()
         for data, info in checked:
             key = new_storage_key(info.ext)
             storage.save(key, data)
@@ -42,7 +44,19 @@ async def save_images(db: Session, report, kind: str, files: list[UploadFile]) -
             saved.append(img)
     except StorageNotConfigured as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None
+    except StorageError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from None
     return saved
+
+
+def delete_files(keys: list[str]) -> None:
+    """Best effort: a storage problem is logged and never blocks the database change (the file may stay orphaned)."""
+    try:
+        storage = get_storage()
+        for key in keys:
+            storage.delete(key)
+    except Exception:  # noqa: BLE001
+        logging.getLogger("findly.storage").warning("Could not delete %d stored file(s)", len(keys), exc_info=True)
 
 
 @router.post("/{kind}/{report_id}", response_model=list[ImageOut], status_code=status.HTTP_201_CREATED)
@@ -64,10 +78,7 @@ def delete_image(image_id: uuid.UUID, tasks: BackgroundTasks, user: User = Depen
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
     kind = img.report_type.value
     report = get_owned(db, kind, img.lost_report_id or img.found_report_id, user)
-    try:
-        get_storage().delete(img.storage_key)
-    except StorageNotConfigured:
-        pass
+    delete_files([img.storage_key])
     db.delete(img)
     db.commit()
     tasks.add_task(run_processing, kind, report.id)
@@ -79,10 +90,17 @@ def image_file(image_id: uuid.UUID, user: User | None = Depends(get_optional_use
     report = img and (img.lost_report or img.found_report)
     if not img or not report or not can_view(report, user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
+    headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
     try:
-        path = get_storage().path(img.storage_key)
+        storage = get_storage()
+        path = storage.path(img.storage_key)
+        if path:
+            return FileResponse(path, media_type=img.image_mime_type, headers=headers)
+        data = storage.read(img.storage_key)  # cloud storage: bytes are fetched with a signed request, after the privacy check above
     except StorageNotConfigured as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None
-    if not path:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Image file is missing")
-    return FileResponse(path, media_type=img.image_mime_type, headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+    except StorageError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from None
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Image file is missing") from None
+    return Response(data, media_type=img.image_mime_type, headers=headers)

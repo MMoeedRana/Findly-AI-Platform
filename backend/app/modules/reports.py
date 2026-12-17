@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
 from app.models import Claim, EmbeddingStatus, ItemCategory, Match, ReportStatus, User
-from app.modules.images import save_images
+from app.modules.images import delete_files, save_images
 from app.schemas import (CloseRequest, FoundReportCreate, FoundReportUpdate, Kind, LostReportCreate, LostReportUpdate, Page, ReportOut)
 from app.services.records import audit
 from app.services.reports import EDITABLE, PUBLIC_STATUSES, can_view, get_owned, get_report, model_for, run_processing, to_out
@@ -167,5 +167,7 @@ def delete(kind: Kind, report_id: uuid.UUID, user: User = Depends(get_current_us
     if db.scalar(select(func.count(Claim.id)).join(Match, Match.id == Claim.match_id).where(col == report.id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Reports with claims cannot be deleted. Close the report instead.")
     audit(db, user.id, f"{kind}_report_deleted", f"{kind}_report", report.id)
+    keys = [i.storage_key for i in report.images]
     db.delete(report)
     db.commit()
+    delete_files(keys)

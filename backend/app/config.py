@@ -18,8 +18,12 @@ class Settings(BaseSettings):
     require_report_review: bool = False  # true: new reports start as pending_review
 
     # Storage
-    storage_provider: str = "local"  # local | cloudinary | supabase (adapters need credentials)
+    storage_provider: str = "local"  # local | cloudinary
     local_upload_directory: str = "./uploads"
+    cloudinary_cloud_name: str = ""
+    cloudinary_api_key: str = ""
+    cloudinary_api_secret: str = ""
+    cloudinary_folder: str = "findly"
     max_image_bytes: int = 5 * 1024 * 1024
     max_images_per_report: int = 5
 

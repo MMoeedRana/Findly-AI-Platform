@@ -20,8 +20,9 @@ Smart lost and found system for a university FYP. Phase 1 (UI, schema) and Phase
 - Matching weights 40/30/20/10 (image/text/attributes/context), thresholds strong 0.75, potential 0.55, store 0.40; all env-configurable. Missing signals are renormalized and discounted. Score is a similarity score, never an ownership probability; keep the disclaimer on match pages.
 - Privacy: public views use approximate location only; coordinates and private verification details never appear in public schemas or to claimants.
 - Branding (name, 9 colors, nav links) is stored in `platform_settings` and edited at `/admin/branding`. `components/brand.tsx` applies it as CSS variables (Tailwind `@theme` tokens, not `inline`); use `bg-card`, `text-foreground`, `bg-navy-900` tokens instead of hard-coded colors. Overview and Branding admin links are always kept. Link addresses must be `/path` or `https://`.
+- Storage: `STORAGE_PROVIDER=local` (default, `./uploads`) or `cloudinary` (`CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET/FOLDER`). Cloudinary uploads are `authenticated` (private); images are always served by `/images/{id}/file` after the privacy check, never by a Cloudinary URL. Old local files keep working after switching. The adapter is tested only with a stand-in SDK, not a live account.
 - Secrets only in `.env` (gitignored). Only `.env.example` is committed.
 - Demo data (`--demo`) is flagged `is_demo` and must be labeled as demo.
 
 ## Known limitations
-No SMTP configured by default (reset email and contact form do not deliver), cloud storage is a placeholder, in-memory single-process rate limiter, background tasks are in-process, matching quality not evaluated on real data, not production-ready.
+No SMTP configured by default (reset email and contact form do not deliver), Cloudinary adapter not yet run against a live account, in-memory single-process rate limiter, background tasks are in-process, matching quality not evaluated on real data, not production-ready.
