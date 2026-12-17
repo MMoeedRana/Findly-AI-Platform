@@ -7,7 +7,7 @@ Smart lost and found system for a university FYP. Phase 1 (UI, schema) and Phase
   - `lib/api.ts` is the only data layer (cookie auth, typed services). `lib/schemas.ts` Zod, `lib/types.ts` types.
   - `components/`: `ui.tsx`, `layout.tsx`, `shared.tsx`, `forms.tsx`, `report-form.tsx`, `auth.tsx` (AuthGuard, useMe). Reuse these, keep file count low.
 - `backend/` FastAPI. `app/modules/*` routers (49 endpoints under `/api/v1`), `app/services/*` (storage, embeddings, matching, reports, records, emailer), `app/models.py`, `app/schemas.py`, `alembic/` (0001, 0002), `tests/`.
-- `screenshots/laptop|mobile` full-page captures. `docs/Findly_AI_Project_Report.docx` is the single project document.
+- `screenshots/laptop|mobile` full-page captures. `docs/` holds two Word documents: `Findly_AI_FYP_Proposal.docx` (GCUF proposal/SRS format) and `Findly_AI_Final_Report.docx` (GCUF final report format).
 
 ## Commands
 - Frontend: `cd frontend && npm install && npm run dev | lint | test | build`
