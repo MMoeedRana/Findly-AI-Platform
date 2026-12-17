@@ -1,0 +1,265 @@
+import json
+
+from sqlalchemy import select
+
+from app.models import Match, Notification
+from app.security import create_reset_token
+from tests.conftest import png, report_data, today
+
+
+def post_report(client, kind, category_id, files=None, **kw):
+    data = report_data(category_id, **kw)
+    data["lost_date" if kind == "lost" else "found_date"] = kw.get("when", today(-5 if kind == "lost" else -3))
+    data.pop("when", None)
+    return client.post(f"/api/v1/reports/{kind}", data={"data": json.dumps(data)}, files=[("images", ("x.png", f, "image/png")) for f in (files or [])])
+
+
+# ---------- authentication ----------
+def test_register_login_me_and_no_hash_leak(make_client):
+    c = make_client()
+    user = c.signup("Alice Khan", "alice@example.com")
+    assert "password" not in json.dumps(user).lower() and user["role"] == "user"
+    assert c.get("/api/v1/auth/me").json()["email"] == "alice@example.com"
+    c.post("/api/v1/auth/logout")
+    assert c.get("/api/v1/auth/me").status_code == 401
+    assert c.login("alice@example.com", "Passw0rd123").status_code == 200
+
+
+def test_invalid_credentials_duplicate_and_weak_password(make_client):
+    c = make_client()
+    c.signup("Alice Khan", "alice@example.com")
+    assert c.login("alice@example.com", "wrong-pass1").status_code == 401
+    assert c.login("nobody@example.com", "Passw0rd123").json()["error"]["message"] == "Invalid email or password"
+    assert c.post("/api/v1/auth/register", json={"full_name": "Alice Two", "email": "ALICE@example.com", "password": "Passw0rd123"}).status_code == 409
+    assert c.post("/api/v1/auth/register", json={"full_name": "Bob", "email": "bob@example.com", "password": "short"}).status_code == 422
+
+
+def test_protected_endpoints_require_login(make_client):
+    c = make_client()
+    for path in ("/api/v1/users/me", "/api/v1/reports/mine", "/api/v1/matches", "/api/v1/claims/mine", "/api/v1/notifications"):
+        assert c.get(path).status_code == 401
+
+
+def test_login_rate_limit(make_client):
+    c = make_client()
+    codes = [c.login("x@example.com", "Passw0rd123").status_code for _ in range(12)]
+    assert codes[-1] == 429
+
+
+def test_password_reset_flow(make_client, env):
+    c = make_client()
+    c.signup("Alice Khan", "alice@example.com")
+    with env.Session() as db:
+        from app.models import User
+        u = db.scalar(select(User).where(User.email == "alice@example.com"))
+        token = create_reset_token(str(u.id), u.password_hash)
+    assert c.post("/api/v1/auth/reset-password", json={"token": "garbage-token-value", "password": "NewPass123"}).status_code == 400
+    assert c.post("/api/v1/auth/reset-password", json={"token": token, "password": "NewPass123"}).status_code == 200
+    assert c.post("/api/v1/auth/reset-password", json={"token": token, "password": "Another123"}).status_code == 400  # single use
+    assert c.login("alice@example.com", "NewPass123").status_code == 200
+    r = c.post("/api/v1/auth/forgot-password", json={"email": "alice@example.com"})
+    assert r.status_code == 200 and r.json()["email_configured"] is False
+
+
+# ---------- reports and images ----------
+def test_create_lost_report_with_image_and_ownership(make_client, category_id):
+    a, b = make_client(), make_client()
+    a.signup("Alice Khan", "alice@example.com")
+    b.signup("Bob Ali", "bob@example.com")
+    r = post_report(a, "lost", category_id, [png((200, 0, 0))])
+    assert r.status_code == 201, r.text
+    rep = r.json()
+    assert rep["is_owner"] and len(rep["images"]) == 1 and rep["category"] == "Wallets"
+    path = f"/api/v1/reports/lost/{rep['id']}"
+    assert b.patch(path, json={"title": "Hacked title"}).status_code == 403
+    assert b.delete(path).status_code == 403
+    assert b.post(f"{path}/close", json={"resolution": "closed"}).status_code == 403
+    assert a.patch(path, json={"title": "Black wallet, edited"}).json()["title"] == "Black wallet, edited"
+    assert len(a.get("/api/v1/reports/mine?kind=lost").json()["items"]) == 1
+    assert b.get("/api/v1/reports/mine?kind=lost").json()["items"] == []
+
+
+def test_report_validation(make_client, category_id):
+    a = make_client()
+    a.signup("Alice Khan", "alice@example.com")
+    assert post_report(a, "lost", category_id, when=today(5)).status_code == 422  # future date
+    assert post_report(a, "lost", category_id, title="x").status_code == 422
+    assert post_report(a, "lost", "00000000-0000-0000-0000-000000000000").status_code == 422
+    assert post_report(a, "lost", category_id, [png((1, 2, 3))] * 6).status_code == 422  # too many images
+    assert make_client().post("/api/v1/reports/lost", data={"data": "{}"}).status_code == 401
+
+
+def test_invalid_images_are_rejected(make_client, category_id):
+    a = make_client()
+    a.signup("Alice Khan", "alice@example.com")
+    fake_png = b"this is not an image, only named .png"
+    assert post_report(a, "lost", category_id, [fake_png]).status_code == 422
+    assert post_report(a, "lost", category_id, [b""]).status_code == 422
+    assert post_report(a, "lost", category_id, [b"x" * (5 * 1024 * 1024 + 10)]).status_code == 422
+    assert a.get("/api/v1/reports/mine?kind=lost").json()["total"] == 0  # nothing half-saved
+
+
+def test_public_search_hides_private_data_and_paginates(make_client, category_id):
+    a, anon = make_client(), make_client()
+    a.signup("Finder One", "finder@example.com")
+    data = report_data(category_id, latitude=31.4, longitude=73.1, private_verification_details="hidden card inside", found_date=today(-1))
+    r = a.post("/api/v1/reports/found", data={"data": json.dumps(data)})
+    assert r.status_code == 201
+    pub = anon.get("/api/v1/reports?kind=found&q=wallet&page_size=1").json()
+    assert pub["total"] == 1 and pub["items"][0]["latitude"] is None and pub["items"][0]["private_details"] is None and pub["items"][0]["owner_name"] is None
+    assert "hidden card" not in json.dumps(pub)
+    assert "hidden card" not in anon.get(f"/api/v1/reports/found/{r.json()['id']}").text
+    assert a.get(f"/api/v1/reports/found/{r.json()['id']}").json()["private_details"] == "hidden card inside"
+    assert anon.get("/api/v1/reports?kind=found&q=nothingmatches").json()["total"] == 0
+    assert anon.get("/api/v1/reports?date_from=2030-01-01&date_to=2020-01-01").status_code == 422
+
+
+# ---------- end to end ----------
+def full_flow(make_client, category_id):
+    owner, finder = make_client(), make_client()
+    owner.signup("Olivia Owner", "owner@example.com")
+    finder.signup("Felix Finder", "finder@example.com")
+    lost = post_report(owner, "lost", category_id, [png((200, 0, 0))]).json()
+    found = post_report(finder, "found", category_id, [png((220, 10, 10))], private_verification_details="Library card inside").json()
+    return owner, finder, lost, found
+
+
+def test_end_to_end_match_claim_resolve(make_client, category_id, env):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    matches = owner.get("/api/v1/matches").json()
+    assert matches["total"] == 1
+    m = matches["items"][0]
+    assert m["my_role"] == "lost_owner" and m["combined_similarity"] >= 0.55 and m["level"] in ("strong", "potential")
+    assert m["found"]["private_details"] is None and "not proof of ownership" in m["explanation"]  # hidden detail stays hidden
+    # both users are notified
+    assert owner.get("/api/v1/notifications/unread-count").json()["count"] >= 1
+    assert finder.get("/api/v1/notifications/unread-count").json()["count"] >= 1
+    # claim
+    r = owner.post("/api/v1/claims", json={"match_id": m["id"], "message": "This is my wallet, I lost it", "private_verification_details": "Has my student card"})
+    assert r.status_code == 201
+    cid = r.json()["id"]
+    assert owner.post("/api/v1/claims", json={"match_id": m["id"], "message": "Second duplicate claim"}).status_code == 409
+    assert owner.patch(f"/api/v1/claims/{cid}/review", json={"status": "approved"}).status_code == 403  # claimant cannot review
+    received = finder.get("/api/v1/claims/received").json()["items"]
+    assert received[0]["private_verification_details"] == "Has my student card"
+    assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "more_info", "note": "What card?"}).json()["status"] == "more_info"
+    assert owner.post(f"/api/v1/claims/{cid}/respond", json={"message": "Student card number ends in 42"}).json()["status"] == "under_review"
+    assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "approved"}).json()["status"] == "approved"
+    assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "under_review"}).status_code == 409  # invalid transition
+    assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "completed"}).json()["status"] == "completed"
+    assert owner.get(f"/api/v1/reports/lost/{lost['id']}").json()["status"] == "resolved"
+    assert finder.get(f"/api/v1/reports/found/{found['id']}").json()["status"] == "resolved"
+    # admin dashboard reflects it
+    admin = make_client()
+    assert admin.login("admin@example.com", "Admin12345").status_code == 200
+    stats = admin.get("/api/v1/admin/analytics").json()
+    assert stats["totals"]["resolved_reports"] == 2 and stats["totals"]["matches"] == 1 and stats["resolution_rate"] == 1.0
+    assert any(a["action"] == "claim_completed" for a in admin.get("/api/v1/admin/audit").json())
+
+
+def test_claim_privacy_and_authorization(make_client, category_id):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    stranger = make_client()
+    stranger.signup("Sam Stranger", "sam@example.com")
+    mid = owner.get("/api/v1/matches").json()["items"][0]["id"]
+    assert stranger.get(f"/api/v1/matches/{mid}").status_code == 404
+    assert stranger.post("/api/v1/claims", json={"match_id": mid, "message": "I want this item please"}).status_code == 404
+    cid = owner.post("/api/v1/claims", json={"match_id": mid, "message": "This is my wallet, I lost it", "private_verification_details": "secret detail"}).json()["id"]
+    assert stranger.get(f"/api/v1/claims/{cid}").status_code == 404
+    assert stranger.patch(f"/api/v1/claims/{cid}/review", json={"status": "approved"}).status_code == 404
+    assert stranger.get("/api/v1/claims/mine").json()["items"] == []
+    assert "secret detail" not in stranger.get(f"/api/v1/reports/found/{found['id']}").text
+
+
+def test_no_duplicate_matches_and_recalculation(make_client, category_id, env):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    for _ in range(3):
+        assert owner.post(f"/api/v1/matches/reprocess/lost/{lost['id']}").status_code == 202
+        assert finder.post(f"/api/v1/matches/reprocess/found/{found['id']}").status_code == 202
+    with env.Session() as db:
+        assert len(db.scalars(select(Match)).all()) == 1
+        notes = db.scalars(select(Notification).where(Notification.notification_type == "match_found")).all()
+        assert len(notes) == 2  # one per user, not one per recalculation
+    # editing the report keeps a single match and recomputes
+    assert owner.patch(f"/api/v1/reports/lost/{lost['id']}", json={"description": "Slim black leather wallet, scratched flap, brown stitching"}).status_code == 200
+    assert owner.get("/api/v1/matches").json()["total"] == 1
+
+
+def test_reports_with_claims_cannot_be_deleted_and_no_self_match(make_client, category_id):
+    owner, finder, lost, _ = full_flow(make_client, category_id)
+    mid = owner.get("/api/v1/matches").json()["items"][0]["id"]
+    owner.post("/api/v1/claims", json={"match_id": mid, "message": "This is my wallet, I lost it"})
+    assert owner.delete(f"/api/v1/reports/lost/{lost['id']}").status_code == 409
+
+
+def test_no_self_match(make_client, category_id):
+    solo = make_client()
+    solo.signup("Solo User", "solo@example.com")
+    post_report(solo, "lost", category_id, [png((200, 0, 0))])
+    post_report(solo, "found", category_id, [png((200, 0, 0))])
+    assert solo.get("/api/v1/matches").json()["total"] == 0  # a user is never matched against their own report
+
+
+# ---------- admin ----------
+def test_admin_authorization_and_user_suspension(make_client, category_id):
+    user, admin = make_client(), make_client()
+    info = user.signup("Alice Khan", "alice@example.com")
+    for path in ("/api/v1/admin/users", "/api/v1/admin/analytics", "/api/v1/admin/reports", "/api/v1/admin/claims", "/api/v1/admin/matches", "/api/v1/admin/audit"):
+        assert user.get(path).status_code == 403
+    assert make_client().get("/api/v1/admin/users").status_code == 401
+    admin.login("admin@example.com", "Admin12345")
+    users = admin.get("/api/v1/admin/users?q=alice").json()
+    assert users["total"] == 1
+    assert admin.post(f"/api/v1/admin/users/{info['id']}/suspend").json()["account_status"] == "suspended"
+    assert user.get("/api/v1/users/me").status_code == 403  # existing session is blocked
+    assert make_client().login("alice@example.com", "Passw0rd123").status_code == 403
+    admin.post(f"/api/v1/admin/users/{info['id']}/reactivate")
+    assert make_client().login("alice@example.com", "Passw0rd123").status_code == 200
+
+
+def test_admin_moderation_and_match_review(make_client, category_id):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    admin = make_client()
+    admin.login("admin@example.com", "Admin12345")
+    assert admin.patch(f"/api/v1/admin/reports/found/{found['id']}/status", json={"status": "hidden"}).json()["status"] == "hidden"
+    assert make_client().get(f"/api/v1/reports/found/{found['id']}").status_code == 404  # hidden from the public
+    assert finder.get(f"/api/v1/reports/found/{found['id']}").status_code == 200  # still visible to its owner
+    mid = admin.get("/api/v1/admin/matches").json()["items"][0]["id"]
+    assert admin.patch(f"/api/v1/admin/matches/{mid}", json={"match_status": "invalid"}).json()["match_status"] == "invalid"
+    assert owner.get("/api/v1/matches").json()["total"] == 0  # invalid suggestions are not shown to users
+
+
+def test_profile_password_and_preferences(make_client):
+    c = make_client()
+    c.signup("Alice Khan", "alice@example.com")
+    assert c.patch("/api/v1/users/me", json={"full_name": "Alice K", "phone": "+92 300 1234567", "preferences": {"email": True}}).json()["full_name"] == "Alice K"
+    assert c.post("/api/v1/users/me/password", json={"current_password": "wrong", "new_password": "NewPass123"}).status_code == 400
+    assert c.post("/api/v1/users/me/password", json={"current_password": "Passw0rd123", "new_password": "NewPass123"}).status_code == 204
+    assert c.login("alice@example.com", "NewPass123").status_code == 200
+
+
+def test_notifications_read_state(make_client, category_id):
+    owner, finder, *_ = full_flow(make_client, category_id)
+    items = owner.get("/api/v1/notifications").json()["items"]
+    assert items and not items[0]["is_read"]
+    assert finder.post(f"/api/v1/notifications/{items[0]['id']}/read").status_code == 404  # not their notification
+    assert owner.post(f"/api/v1/notifications/{items[0]['id']}/read").status_code == 204
+    owner.post("/api/v1/notifications/read-all")
+    assert owner.get("/api/v1/notifications/unread-count").json()["count"] == 0
+
+
+def test_error_format_hides_internals(make_client):
+    r = make_client().get("/api/v1/reports/lost/not-a-uuid")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "validation_error"
+
+
+def test_admin_categories_and_settings(make_client):
+    admin = make_client()
+    admin.login("admin@example.com", "Admin12345")
+    assert admin.post("/api/v1/admin/categories", json={"name": "Umbrellas"}).status_code == 201
+    assert admin.post("/api/v1/admin/categories", json={"name": "umbrellas"}).status_code == 409
+    cid = [c for c in admin.get("/api/v1/admin/categories").json() if c["name"] == "Umbrellas"][0]["id"]
+    assert admin.post(f"/api/v1/admin/categories/{cid}/toggle").json()["is_active"] is False
+    assert "Umbrellas" not in [c["name"] for c in make_client().get("/api/v1/reports/categories").json()]
+    cfg = admin.get("/api/v1/admin/settings").json()
+    assert cfg["weights"]["image"] == 0.4 and "password" not in str(cfg).lower()

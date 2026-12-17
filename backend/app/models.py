@@ -91,6 +91,9 @@ class User(TimestampMixin, Base):
     role: Mapped[UserRole] = mapped_column(_enum(UserRole, "user_role"), default=UserRole.user)
     profile_image: Mapped[str | None] = mapped_column(String(500))
     account_status: Mapped[AccountStatus] = mapped_column(_enum(AccountStatus, "account_status"), default=AccountStatus.active)
+    phone: Mapped[str | None] = mapped_column(String(20))  # private, never public
+    preferences: Mapped[dict | None] = mapped_column(JSON)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     lost_reports: Mapped[list["LostItemReport"]] = relationship(back_populates="owner")
     found_reports: Mapped[list["FoundItemReport"]] = relationship(back_populates="owner")
 
@@ -115,7 +118,12 @@ class _ReportColumns(TimestampMixin):
     approximate_location: Mapped[str] = mapped_column(String(120))
     latitude: Mapped[float | None] = mapped_column(Float)  # private, never exposed publicly
     longitude: Mapped[float | None] = mapped_column(Float)  # private, never exposed publicly
-    status: Mapped[ReportStatus] = mapped_column(_enum(ReportStatus, "report_status"), default=ReportStatus.pending_review, index=True)
+    status: Mapped[ReportStatus] = mapped_column(_enum(ReportStatus, "report_status"), default=ReportStatus.active, index=True)
+    processing_status: Mapped[EmbeddingStatus] = mapped_column(_enum(EmbeddingStatus, "processing_status"), default=EmbeddingStatus.pending)
+    processing_error: Mapped[str | None] = mapped_column(String(255))
+    text_embedding: Mapped[list | None] = mapped_column(JSON)
+    text_embedding_model: Mapped[str | None] = mapped_column(String(120))
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class LostItemReport(_ReportColumns, Base):
@@ -157,6 +165,8 @@ class ItemImage(Base):
     storage_key: Mapped[str] = mapped_column(String(255))
     image_mime_type: Mapped[str] = mapped_column(String(50))
     image_size: Mapped[int] = mapped_column(Integer)
+    embedding: Mapped[list | None] = mapped_column(JSON)  # normalized vector; pgvector is a future optimization
+    embedding_model: Mapped[str | None] = mapped_column(String(120))
     image_embedding_status: Mapped[EmbeddingStatus] = mapped_column(_enum(EmbeddingStatus, "embedding_status"), default=EmbeddingStatus.pending)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     lost_report: Mapped[LostItemReport | None] = relationship(back_populates="images")
@@ -176,6 +186,8 @@ class Match(TimestampMixin, Base):
     combined_similarity: Mapped[float | None] = mapped_column(Float)
     match_status: Mapped[MatchStatus] = mapped_column(_enum(MatchStatus, "match_status"), default=MatchStatus.suggested, index=True)
     explanation: Mapped[str | None] = mapped_column(Text)
+    lost_report: Mapped[LostItemReport] = relationship()
+    found_report: Mapped[FoundItemReport] = relationship()
 
 
 class Claim(TimestampMixin, Base):
@@ -186,7 +198,9 @@ class Claim(TimestampMixin, Base):
     message: Mapped[str] = mapped_column(Text)
     private_verification_details: Mapped[str | None] = mapped_column(Text)  # reviewers only
     status: Mapped[ClaimStatus] = mapped_column(_enum(ClaimStatus, "claim_status"), default=ClaimStatus.pending, index=True)
-    admin_notes: Mapped[str | None] = mapped_column(Text)
+    admin_notes: Mapped[str | None] = mapped_column(Text)  # reviewer message, visible to the claimant
+    match: Mapped[Match] = relationship()
+    claimant: Mapped[User] = relationship()
 
 
 class Notification(Base):

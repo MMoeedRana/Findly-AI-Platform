@@ -1,0 +1,4 @@
+# Optional pretrained models (large download, installed separately). See CLAUDE.md.
+open_clip_torch>=2.26
+sentence-transformers>=3.0
+torch>=2.3
