@@ -73,3 +73,5 @@ function reportSchema(dateLabel: string, imagesRequired: boolean) {
 export const lostReportSchema = reportSchema("Lost date", false);
 export const foundReportSchema = reportSchema("Found date", true);
 export type ReportFormValues = z.infer<typeof lostReportSchema>;
+
+export const COLORS = ["Black", "White", "Grey", "Blue", "Red", "Green", "Brown", "Yellow", "Silver", "Other"];

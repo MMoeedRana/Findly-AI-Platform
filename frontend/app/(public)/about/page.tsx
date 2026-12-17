@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "About" };
 
 const flow = [
   "Users submit lost and found reports with photos and descriptions.",
-  "In Phase 2, pretrained CLIP and Sentence Transformers models turn images and text into embeddings.",
+  "Pretrained CLIP and Sentence Transformers models turn images and text into embeddings.",
   "Similarity scores combine image, text, attributes, location and date, using configurable weights.",
   "Suggested matches are shown with their factors. A person always verifies the claim.",
 ];
@@ -25,7 +25,7 @@ export default function AboutPage() {
       <Card className="mt-5 space-y-3 p-6">
         <h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><Eye className="h-5 w-5 text-indigo-brand" />How AI-assisted matching works</h2>
         <ol className="list-decimal space-y-2 pl-5 text-slate-600">{flow.map((f) => <li key={f}>{f}</li>)}</ol>
-        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Status: matching is not active in Phase 1. This page describes the planned design.</p>
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Scores are heuristic similarity values with configurable weights. They are suggestions, never a probability of ownership.</p>
       </Card>
       <Card className="mt-5 space-y-3 p-6">
         <h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><ShieldCheck className="h-5 w-5 text-teal-brand" />User safety guidance</h2>

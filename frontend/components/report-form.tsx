@@ -1,51 +1,53 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCircle2 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { Button, Card, Input, Select, Textarea } from "@/components/ui";
 import { FormField, ImageUpload, Notice } from "@/components/shared";
-import { categories, colors } from "@/lib/data";
-import { foundReportSchema, lostReportSchema, type ReportFormValues } from "@/lib/schemas";
-import type { ReportKind } from "@/lib/types";
+import { imageSrc, reportService } from "@/lib/api";
+import { COLORS, foundReportSchema, lostReportSchema, type ReportFormValues } from "@/lib/schemas";
+import type { Report, ReportKind } from "@/lib/types";
 
-export function ReportForm({ kind }: { kind: ReportKind }) {
+export function ReportForm({ kind, report }: { kind: ReportKind; report?: Report }) {
   const lost = kind === "lost";
-  const [submitted, setSubmitted] = useState(false);
+  const editing = !!report;
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [serverError, setServerError] = useState("");
+  const [removed, setRemoved] = useState<string[]>([]);
+  const categories = useQuery({ queryKey: ["categories"], queryFn: reportService.categories, staleTime: 5 * 60_000 });
   const {
-    register,
-    control,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
+    register, control, handleSubmit, formState: { errors, isSubmitting },
   } = useForm<ReportFormValues>({
-    resolver: zodResolver(lost ? lostReportSchema : foundReportSchema),
-    defaultValues: { title: "", category: "", description: "", brand: "", color: "", features: "", date: "", location: "", extra: "", images: [] },
+    resolver: zodResolver(lost || editing ? lostReportSchema : foundReportSchema),
+    defaultValues: {
+      title: report?.title ?? "", category: report?.categoryId ?? "", description: report?.description ?? "", brand: report?.brand ?? "", color: report?.color ?? "",
+      features: report?.features ?? "", date: report?.date ?? "", location: report?.location ?? "", extra: report?.privateDetails ?? "", images: [],
+    },
   });
+  const keptImages = (report?.images ?? []).filter((i) => !removed.includes(i.id));
 
-  // Phase 1: validation only. Phase 2 posts the form to POST /api/v1/reports/{kind}.
-  async function onSubmit() {
-    await new Promise((r) => setTimeout(r, 400));
-    setSubmitted(true);
-    reset();
-  }
-
-  if (submitted) {
-    return (
-      <Card className="mx-auto flex max-w-lg flex-col items-center p-8 text-center">
-        <CheckCircle2 className="h-12 w-12 text-teal-brand" />
-        <h2 className="mt-3 text-xl font-bold text-navy-900">Form validated</h2>
-        <p className="mt-2 text-sm text-muted">
-          Your report passed validation. Saving reports to the database is part of Phase 2, so nothing has been stored yet.
-        </p>
-        <div className="mt-5 flex gap-3">
-          <Button variant="outline" onClick={() => setSubmitted(false)}>Add another</Button>
-          <Button asChild><Link href="/reports">My reports</Link></Button>
-        </div>
-      </Card>
-    );
+  async function onSubmit(values: ReportFormValues) {
+    setServerError("");
+    try {
+      const { images, ...input } = values;
+      let saved: Report;
+      if (report) {
+        saved = await reportService.update(kind, report.id, input);
+        await Promise.all(removed.map((id) => reportService.removeImage(id)));
+        if (images.length) await reportService.addImages(kind, report.id, images);
+      } else {
+        saved = await reportService.create(kind, input, images);
+      }
+      await qc.invalidateQueries({ queryKey: ["reports"] });
+      router.push(`/reports/${kind}/${saved.id}`);
+    } catch (e) {
+      setServerError((e as Error).message);
+    }
   }
 
   return (
@@ -59,13 +61,13 @@ export function ReportForm({ kind }: { kind: ReportKind }) {
           <FormField label="Category" error={errors.category?.message}>
             <Select {...register("category")}>
               <option value="">Select category</option>
-              {categories.map((c) => <option key={c}>{c}</option>)}
+              {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </FormField>
           <FormField label="Color" error={errors.color?.message}>
             <Select {...register("color")}>
               <option value="">Select color</option>
-              {colors.map((c) => <option key={c}>{c}</option>)}
+              {COLORS.map((c) => <option key={c}>{c}</option>)}
             </Select>
           </FormField>
         </div>
@@ -77,7 +79,7 @@ export function ReportForm({ kind }: { kind: ReportKind }) {
             <Input placeholder="e.g. Dell" {...register("brand")} />
           </FormField>
           <FormField label={lost ? "Lost date" : "Found date"} error={errors.date?.message}>
-            <Input type="date" {...register("date")} />
+            <Input type="date" max={new Date().toISOString().slice(0, 10)} {...register("date")} />
           </FormField>
         </div>
         <FormField label="Distinguishing features" optional error={errors.features?.message} hint={lost ? "Scratches, stickers, engravings…" : "Keep unique hidden details private for ownership checks."}>
@@ -86,20 +88,32 @@ export function ReportForm({ kind }: { kind: ReportKind }) {
         <FormField label={lost ? "Approximate lost location" : "Approximate found location"} error={errors.location?.message} hint="Use a general area such as a building. Do not enter a home address.">
           <Input placeholder="e.g. Main Library, Block A" {...register("location")} />
         </FormField>
-        <FormField label={lost ? "Additional details" : "Private verification details"} optional error={errors.extra?.message} hint={lost ? undefined : "Stored privately and never shown in public views. Used to verify the real owner."}>
+        <FormField label={lost ? "Additional details" : "Private verification details"} optional error={errors.extra?.message} hint={lost ? "Visible only to you." : "Stored privately and never shown publicly. Used to verify the real owner."}>
           <Textarea className="min-h-20" placeholder={lost ? "Anything else that could help" : "e.g. content or marks only the owner would know"} {...register("extra")} />
         </FormField>
       </Card>
       <div className="space-y-6">
         <Card className="space-y-4 p-5 sm:p-6">
           <h2 className="text-lg font-bold text-navy-900">Images</h2>
+          {keptImages.length > 0 && (
+            <ul className="grid grid-cols-3 gap-3">
+              {keptImages.map((img) => (
+                <li key={img.id} className="relative aspect-square overflow-hidden rounded-xl border border-border">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={imageSrc(img.url)} alt="Saved upload" className="h-full w-full object-cover" />
+                  <button type="button" onClick={() => setRemoved([...removed, img.id])} className="absolute right-1 top-1 cursor-pointer rounded-full bg-navy-900/80 p-1 text-white" aria-label="Remove saved image">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <Controller name="images" control={control} render={({ field }) => <ImageUpload files={field.value} onChange={field.onChange} error={errors.images?.message} />} />
         </Card>
-        <Notice>
-          Photos help the matching engine in Phase 2. Never include faces, ID numbers or card numbers in a photo.
-        </Notice>
+        <Notice>Photos are compared by the matching engine. Never include faces, ID numbers or card numbers in a photo.</Notice>
+        {serverError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700">{serverError}</p>}
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? "Validating…" : lost ? "Submit lost report" : "Submit found report"}
+          {isSubmitting ? "Saving…" : editing ? "Save changes" : lost ? "Submit lost report" : "Submit found report"}
         </Button>
       </div>
     </form>

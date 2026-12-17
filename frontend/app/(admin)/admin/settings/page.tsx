@@ -1,35 +1,50 @@
 "use client";
 
 import { useState } from "react";
-import { X } from "lucide-react";
-import { Badge, Button, Card, Input, Switch } from "@/components/ui";
-import { PageHeader } from "@/components/shared";
-import { categories } from "@/lib/data";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Card, ConfirmDialog, Input } from "@/components/ui";
+import { ErrorState, Notice, PageHeader } from "@/components/shared";
+import { adminService } from "@/lib/api";
 
 export default function AdminSettings() {
-  const [cats, setCats] = useState(categories);
+  const qc = useQueryClient();
   const [name, setName] = useState("");
-  const [moderate, setModerate] = useState(true);
-  const [hideLocation, setHideLocation] = useState(true);
+  const cats = useQuery({ queryKey: ["admin", "categories"], queryFn: adminService.categories });
+  const cfg = useQuery({ queryKey: ["admin", "settings"], queryFn: adminService.settings });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["admin", "categories"] }); qc.invalidateQueries({ queryKey: ["categories"] }); };
+  const add = useMutation({ mutationFn: () => adminService.addCategory(name.trim()), onSuccess: () => { setName(""); refresh(); } });
+  const toggle = useMutation({ mutationFn: adminService.toggleCategory, onSuccess: refresh });
+  if (cats.isError) return <ErrorState error={cats.error} onRetry={() => cats.refetch()} />;
+  const c = cfg.data;
+  const rows: [string, string][] = c ? [
+    ["Review new reports before publishing", c.require_report_review ? "On" : "Off"], ["AI matching", c.ai_enabled ? "Enabled" : "Disabled"], ["Image model", c.clip_model], ["Text model", c.text_model],
+    ["Weights (image / text / attributes / context)", `${c.weights.image} / ${c.weights.text} / ${c.weights.attributes} / ${c.weights.context}`],
+    ["Thresholds (strong / potential / store)", `${c.thresholds.strong} / ${c.thresholds.potential} / ${c.thresholds.store}`], ["Image storage", c.storage_provider],
+    ["Email provider", c.email_configured ? "Configured" : "Not configured"], ["Upload limits", `${c.max_images_per_report} images, ${c.max_image_mb} MB each`],
+  ] : [];
   return (
     <>
-      <PageHeader title="Platform settings" description="Categories and moderation configuration." />
+      <PageHeader title="Platform settings" description="Report categories and the active configuration." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
           <h2 className="mb-4 text-lg font-bold text-navy-900">Report categories</h2>
-          <div className="mb-4 flex flex-wrap gap-2">{cats.map((c) => <Badge key={c} tone="indigo" className="gap-1.5 py-1">{c}<button aria-label={`Remove ${c}`} className="cursor-pointer" onClick={() => setCats(cats.filter((x) => x !== c))}><X className="h-3 w-3" /></button></Badge>)}</div>
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = name.trim(); if (v && !cats.includes(v)) setCats([...cats, v]); setName(""); }}>
+          <ul className="mb-4 flex flex-wrap gap-2">
+            {(cats.data ?? []).map((cat) => (
+              <li key={cat.id}>
+                <ConfirmDialog trigger={<button className="cursor-pointer"><Badge tone={cat.is_active ? "indigo" : "slate"} className="py-1">{cat.name}{cat.is_active ? "" : " (hidden)"}</Badge></button>} title={cat.is_active ? `Hide "${cat.name}"?` : `Show "${cat.name}"?`} description="Hidden categories cannot be chosen for new reports. Existing reports are not changed." confirmLabel={cat.is_active ? "Hide" : "Show"} onConfirm={() => toggle.mutate(cat.id)} />
+              </li>
+            ))}
+          </ul>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2) add.mutate(); }}>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New category" aria-label="New category" />
-            <Button type="submit">Add</Button>
+            <Button type="submit" disabled={add.isPending || name.trim().length < 2}>Add</Button>
           </form>
-          <p className="mt-3 text-xs text-muted">Changes apply on this page only until Phase 2.</p>
+          {add.isError && <p role="alert" className="mt-2 text-sm text-red-600">{(add.error as Error).message}</p>}
         </Card>
         <Card className="p-6">
-          <h2 className="mb-4 text-lg font-bold text-navy-900">Moderation</h2>
-          <ul className="divide-y divide-border">
-            <li className="flex items-center justify-between gap-4 py-3"><div><p className="text-sm font-semibold">Review new reports before publishing</p><p className="text-xs text-muted">New reports start as pending review.</p></div><Switch label="Review new reports" checked={moderate} onChange={setModerate} /></li>
-            <li className="flex items-center justify-between gap-4 py-3"><div><p className="text-sm font-semibold">Hide exact coordinates publicly</p><p className="text-xs text-muted">Show approximate locations only.</p></div><Switch label="Hide exact coordinates" checked={hideLocation} onChange={setHideLocation} /></li>
-          </ul>
+          <h2 className="mb-4 text-lg font-bold text-navy-900">Active configuration (read only)</h2>
+          <dl className="space-y-2 text-sm">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-muted">{k}</dt><dd className="text-right font-medium text-slate-900">{v}</dd></div>)}</dl>
+          <div className="mt-4"><Notice>These values come from server environment variables. Change them in the backend .env file and restart.</Notice></div>
         </Card>
       </div>
     </>

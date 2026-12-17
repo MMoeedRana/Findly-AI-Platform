@@ -5,8 +5,11 @@ import * as React from "react";
 import {
   Bell, Briefcase, CalendarDays, FileText, Gem, ImagePlus, Info, Key, Laptop, MapPin, PackageSearch, Search, Shirt, Wallet, X, type LucideIcon,
 } from "lucide-react";
-import { Badge, Button, Card, Input, Select, Skeleton } from "@/components/ui";
-import { cn, formatDate } from "@/lib/utils";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Card, Dialog, DialogTrigger, Input, Select, Skeleton, Textarea } from "@/components/ui";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { claimService, imageSrc } from "@/lib/api";
+import { cn, formatDate, timeAgo } from "@/lib/utils";
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from "@/lib/schemas";
 import type { AppNotification, ClaimStatus, MatchLevel, MatchSuggestion, Report, ReportStatus } from "@/lib/types";
 
@@ -103,8 +106,12 @@ const categoryIcons: Record<string, LucideIcon> = {
   Electronics: Laptop, Wallets: Wallet, Bags: Briefcase, Documents: FileText, Keys: Key, Clothing: Shirt, Accessories: Gem,
 };
 
-export function ItemThumb({ category, kind, className }: { category: string; kind: Report["kind"]; className?: string }) {
+export function ItemThumb({ category, kind, className, image }: { category: string; kind: Report["kind"]; className?: string; image?: string }) {
   const Icon = categoryIcons[category] ?? PackageSearch;
+  if (image) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={imageSrc(image)} alt={`${category} item`} className={cn("object-cover", className)} />;
+  }
   return (
     <div
       className={cn(
@@ -113,7 +120,7 @@ export function ItemThumb({ category, kind, className }: { category: string; kin
         className,
       )}
       role="img"
-      aria-label={`${category} placeholder image`}
+      aria-label={`${category}, no photo`}
     >
       <Icon className="h-10 w-10" />
     </div>
@@ -123,14 +130,14 @@ export function ItemThumb({ category, kind, className }: { category: string; kin
 export function ItemCard({ report, href }: { report: Report; href?: string }) {
   return (
     <Card className="overflow-hidden transition-shadow hover:shadow-md">
-      <ItemThumb category={report.category} kind={report.kind} className="h-36" />
+      <ItemThumb category={report.category} kind={report.kind} image={report.images[0]?.url} className="h-36 w-full" />
       <div className="space-y-2 p-4">
         <div className="flex items-center justify-between gap-2">
           <Badge tone={report.kind === "lost" ? "indigo" : "teal"}>{report.kind === "lost" ? "Lost" : "Found"}</Badge>
           <StatusBadge status={report.status} />
         </div>
         <h3 className="truncate font-semibold text-slate-900">
-          <Link href={href ?? `/reports/${report.id}`} className="hover:text-indigo-brand">{report.title}</Link>
+          <Link href={href ?? `/reports/${report.kind}/${report.id}`} className="hover:text-indigo-brand">{report.title}</Link>
         </h3>
         <p className="flex items-center gap-1.5 text-xs text-muted"><MapPin className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{report.location}</span></p>
         <p className="flex items-center gap-1.5 text-xs text-muted"><CalendarDays className="h-3.5 w-3.5 shrink-0" />{formatDate(report.date)}</p>
@@ -205,14 +212,15 @@ export function ListSkeleton({ count = 3, className }: { count?: number; classNa
 }
 
 /* ---------- Form field wrapper ---------- */
-export function FormField({ label, error, hint, children, optional }: { label: string; error?: string; hint?: string; children: React.ReactNode; optional?: boolean }) {
+export function FormField({ label, error, hint, children, optional }: { label: string; error?: string; hint?: string; children: React.ReactElement<{ id?: string }>; optional?: boolean }) {
+  const id = React.useId();
   return (
     <div className="space-y-1.5">
-      <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+      <label htmlFor={id} className="flex items-center gap-2 text-sm font-semibold text-slate-800">
         {label}
         {optional && <span className="text-xs font-normal text-muted">(optional)</span>}
       </label>
-      {children}
+      {React.cloneElement(children, { id })}
       {hint && !error && <p className="text-xs text-muted">{hint}</p>}
       {error && <p role="alert" className="text-xs font-medium text-red-600">{error}</p>}
     </div>
@@ -295,7 +303,7 @@ export function NotificationList({ items, onRead }: { items: AppNotification[]; 
             </div>
             <p className="text-sm text-slate-600">{n.message}</p>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-              <span className="text-muted">{n.time}</span>
+              <span className="text-muted">{timeAgo(n.time)}</span>
               <Link href={n.href} className="font-semibold text-indigo-brand hover:underline">View</Link>
               {!n.read && <button className="cursor-pointer font-semibold text-slate-600 hover:underline" onClick={() => onRead(n.id)}>Mark as read</button>}
             </div>
@@ -306,18 +314,62 @@ export function NotificationList({ items, onRead }: { items: AppNotification[]; 
   );
 }
 
-/* ---------- Match comparison card ---------- */
-export function MatchCard({ match }: { match: MatchSuggestion }) {
+/* ---------- Claim dialog and match comparison card ---------- */
+export function ClaimDialog({ matchId, title }: { matchId: string; title: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = React.useState(false);
+  const [message, setMessage] = React.useState("");
+  const [details, setDetails] = React.useState("");
+  const m = useMutation({
+    mutationFn: () => claimService.create(matchId, message, details),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["matches"] });
+      qc.invalidateQueries({ queryKey: ["claims"] });
+      setOpen(false);
+    },
+  });
+  const tooShort = message.trim().length < 10;
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm">Submit claim</Button></DialogTrigger>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-navy-950/50" />
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+          <DialogPrimitive.Title className="text-lg font-bold text-slate-900">Claim: {title}</DialogPrimitive.Title>
+          <DialogPrimitive.Description className="mt-1 text-sm text-slate-600">
+            A suggested match is not proof of ownership. Explain why this item is yours. Private details are shown only to the finder and administrators.
+          </DialogPrimitive.Description>
+          <div className="mt-4 space-y-4">
+            <FormField label="Message" hint="At least 10 characters"><Textarea value={message} onChange={(e) => setMessage(e.target.value)} /></FormField>
+            <FormField label="Private identifying details" optional hint="For example contents or marks only the owner knows."><Textarea value={details} onChange={(e) => setDetails(e.target.value)} /></FormField>
+            {m.isError && <p role="alert" className="text-sm font-medium text-red-600">{(m.error as Error).message}</p>}
+          </div>
+          <div className="mt-5 flex justify-end gap-3">
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button disabled={tooShort || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Sending…" : "Send claim"}</Button>
+          </div>
+          <DialogPrimitive.Close className="absolute right-4 top-4 cursor-pointer text-slate-400 hover:text-slate-700" aria-label="Close"><X className="h-5 w-5" /></DialogPrimitive.Close>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </Dialog>
+  );
+}
+
+const pct = (v: number | null) => (v === null ? "Not available" : `${Math.round(v * 100)}%`);
+
+export function MatchCard({ match, readOnly }: { match: MatchSuggestion; readOnly?: boolean }) {
+  const other = match.role === "found_owner" ? match.lost : match.found;
+  const canClaim = match.role === "lost_owner" && !match.claimStatus && !readOnly;
   return (
     <Card className="overflow-hidden">
       <div className="grid gap-px bg-border sm:grid-cols-2">
         {[match.lost, match.found].map((r) => (
           <div key={r.id} className="bg-white">
-            <ItemThumb category={r.category} kind={r.kind} className="h-36 sm:h-44" />
+            <ItemThumb category={r.category} kind={r.kind} image={r.images[0]?.url} className="h-40 w-full sm:h-48" />
             <div className="space-y-1 p-4">
-              <Badge tone={r.kind === "lost" ? "indigo" : "teal"}>{r.kind === "lost" ? "Your lost item" : "Found item"}</Badge>
+              <Badge tone={r.kind === "lost" ? "indigo" : "teal"}>{r.kind === "lost" ? "Lost item" : "Found item"}</Badge>
               <p className="font-semibold text-slate-900">{r.title}</p>
-              <p className="text-xs text-muted">{r.location} · {formatDate(r.date)}</p>
+              <p className="text-xs text-muted">{r.location} · {formatDate(r.date)} · <StatusBadge status={r.status} /></p>
             </div>
           </div>
         ))}
@@ -326,21 +378,24 @@ export function MatchCard({ match }: { match: MatchSuggestion }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <MatchLevelBadge level={match.level} />
           <div className="text-right">
-            <p className="text-xs text-muted">Similarity score</p>
-            <p className="text-lg font-bold text-slate-400">{match.score === null ? "Not calculated yet" : `${match.score}%`}</p>
+            <p className="text-xs text-muted">Similarity score (not a probability of ownership)</p>
+            <p className="text-2xl font-bold text-navy-900">{pct(match.score)}</p>
           </div>
         </div>
         <div className="rounded-xl bg-slate-50 p-3 text-sm">
-          <p className="mb-2 font-semibold text-slate-800">Matching factors (placeholder)</p>
-          <ul className="grid gap-1.5 sm:grid-cols-2">
-            {match.factors.map((f) => (
-              <li key={f.label} className="flex justify-between gap-3 text-slate-600"><span>{f.label}</span><span className="text-right font-medium text-slate-800">{f.value}</span></li>
+          <p className="mb-2 font-semibold text-slate-800">Matching factors</p>
+          <ul className="grid gap-x-10 gap-y-1.5 sm:grid-cols-2">
+            {[["Image similarity", match.imageSimilarity], ["Description similarity", match.textSimilarity], ["Attributes (category, color, brand)", match.attributeSimilarity], ["Location overlap", match.locationSimilarity]].map(([label, v]) => (
+              <li key={label as string} className="flex justify-between gap-3 text-slate-600"><span>{label}</span><span className="text-right font-medium text-slate-800">{pct(v as number | null)}</span></li>
             ))}
           </ul>
+          <p className="mt-3 text-xs text-muted">{match.explanation}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm"><Link href={`/reports/${match.found.id}`}>View report</Link></Button>
-          <Button asChild size="sm"><Link href="/claims">Submit claim</Link></Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm"><Link href={`/reports/${other.kind}/${other.id}`}>View report</Link></Button>
+          {canClaim && <ClaimDialog matchId={match.id} title={match.found.title} />}
+          {match.claimStatus && <ClaimBadge status={match.claimStatus} />}
+          {match.role === "found_owner" && <Button asChild size="sm"><Link href="/claims">Review claims</Link></Button>}
         </div>
       </div>
     </Card>
@@ -381,5 +436,15 @@ export function ShareBars({ data }: { data: { label: string; value: number }[] }
         </li>
       ))}
     </ul>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div role="alert" className="rounded-2xl border border-red-100 bg-red-50 p-6 text-center">
+      <p className="font-semibold text-red-800">Could not load this data</p>
+      <p className="mt-1 text-sm text-red-700">{(error as Error)?.message}</p>
+      <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>Retry</Button>
+    </div>
   );
 }

@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   BarChart3, Bell, ClipboardList, FileSearch, Flag, Gavel, Home, LayoutDashboard, LogOut, Menu, PackageCheck, PackageSearch,
   Search, Settings, ShieldCheck, Sparkles, User, Users, X, type LucideIcon,
 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AuthGuard, useMe } from "@/components/auth";
 import { Button } from "@/components/ui";
+import { authService, notificationService } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function Logo({ light }: { light?: boolean }) {
@@ -24,6 +27,7 @@ export function Logo({ light }: { light?: boolean }) {
 
 const publicLinks = [
   { href: "/", label: "Home" },
+  { href: "/search", label: "Search items" },
   { href: "/about", label: "About" },
   { href: "/help", label: "Help" },
 ];
@@ -31,6 +35,15 @@ const publicLinks = [
 export function Navbar() {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
+  const { data: me } = useMe();
+  const authLinks = me ? (
+    <Button asChild size="sm"><Link href="/dashboard">Dashboard</Link></Button>
+  ) : (
+    <>
+      <Button asChild variant="ghost" size="sm"><Link href="/login">Log in</Link></Button>
+      <Button asChild size="sm"><Link href="/register">Get started</Link></Button>
+    </>
+  );
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -49,14 +62,7 @@ export function Navbar() {
             </Link>
           ))}
         </nav>
-        <div className="hidden items-center gap-2 md:flex">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/login">Log in</Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/register">Get started</Link>
-          </Button>
-        </div>
+        <div className="hidden items-center gap-2 md:flex">{authLinks}</div>
         <button className="cursor-pointer rounded-lg p-2 md:hidden" aria-label="Toggle menu" onClick={() => setOpen(!open)}>
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
@@ -68,14 +74,7 @@ export function Navbar() {
               {l.label}
             </Link>
           ))}
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <Button asChild variant="outline">
-              <Link href="/login">Log in</Link>
-            </Button>
-            <Button asChild>
-              <Link href="/register">Get started</Link>
-            </Button>
-          </div>
+          <div className="mt-2 flex gap-2">{authLinks}</div>
         </div>
       )}
     </header>
@@ -97,6 +96,7 @@ export function Footer() {
           <ul className="space-y-2 text-sm">
             <li><Link href="/report/lost" className="hover:text-white">Report lost item</Link></li>
             <li><Link href="/report/found" className="hover:text-white">Report found item</Link></li>
+            <li><Link href="/search" className="hover:text-white">Search items</Link></li>
             <li><Link href="/about" className="hover:text-white">About</Link></li>
           </ul>
         </div>
@@ -147,6 +147,14 @@ export const adminNav: NavItem[] = [
 
 function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  async function logout() {
+    await authService.logout().catch(() => undefined);
+    qc.clear();
+    router.push("/login");
+  }
   return (
     <div className="flex h-full flex-col bg-navy-900 text-slate-200">
       <div className="flex h-16 shrink-0 items-center border-b border-white/10 px-5">
@@ -158,7 +166,7 @@ function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?
         </div>
       )}
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Dashboard">
-        {items.map((item) => {
+        {[...items, ...(me?.role === "admin" && !admin ? [{ href: "/admin", label: "Admin panel", icon: ShieldCheck }] : [])].map((item) => {
           const active = item.href === "/admin" || item.href === "/dashboard" ? pathname === item.href : pathname.startsWith(item.href);
           return (
             <Link
@@ -179,9 +187,9 @@ function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?
         <Link href={admin ? "/dashboard" : "/"} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-slate-300 hover:bg-white/10">
           <Home className="h-5 w-5" /> {admin ? "User view" : "Public site"}
         </Link>
-        <Link href="/login" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-slate-300 hover:bg-white/10">
+        <button onClick={logout} className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-slate-300 hover:bg-white/10">
           <LogOut className="h-5 w-5" /> Log out
-        </Link>
+        </button>
       </div>
     </div>
   );
@@ -189,6 +197,9 @@ function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?
 
 export function DashboardShell({ children, admin }: { children: React.ReactNode; admin?: boolean }) {
   const [open, setOpen] = React.useState(false);
+  const { data: me } = useMe();
+  const { data: unread } = useQuery({ queryKey: ["unread"], queryFn: notificationService.unreadCount, enabled: !!me, refetchInterval: 30_000 });
+  const initials = (me?.name ?? "?").split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const items = admin ? adminNav : userNav;
   return (
     <div className="min-h-screen lg:flex">
@@ -217,14 +228,14 @@ export function DashboardShell({ children, admin }: { children: React.ReactNode;
           <div className="flex items-center gap-2">
             <Link href="/notifications" className="relative rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="Notifications">
               <Bell className="h-5 w-5" />
-              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-brand px-1 text-[10px] font-bold text-white">2</span>
+              {!!unread && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-brand px-1 text-[10px] font-bold text-white">{unread > 99 ? "99+" : unread}</span>}
             </Link>
             <Link href="/profile" className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-brand" aria-label="Profile">
-              SU
+              {initials}
             </Link>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"><AuthGuard admin={admin}>{children}</AuthGuard></main>
       </div>
     </div>
   );

@@ -1,12 +1,15 @@
+"use client";
+
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { Camera, FileSearch, Lock, MapPin, PackageCheck, PackageSearch, Search, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
 import { Button, Card } from "@/components/ui";
-import { ItemCard, PreviewBadge } from "@/components/shared";
-import { recentItems } from "@/lib/data";
+import { ItemCard, ListSkeleton } from "@/components/shared";
+import { reportService } from "@/lib/api";
 
 const steps = [
   { icon: Camera, title: "Report", text: "Describe the item and add photos of what you lost or found." },
-  { icon: Sparkles, title: "Get suggestions", text: "The platform will compare reports and suggest possible matches (Phase 2)." },
+  { icon: Sparkles, title: "Get suggestions", text: "The platform compares reports and suggests possible matches." },
   { icon: UserCheck, title: "Verify and claim", text: "Submit private details so the real owner can be confirmed." },
   { icon: PackageCheck, title: "Recover", text: "Collect the item safely and close the report." },
 ];
@@ -19,6 +22,12 @@ const features = [
 ];
 
 export default function LandingPage() {
+  const lost = useQuery({ queryKey: ["reports", "search", "lost", "recent"], queryFn: () => reportService.search({ kind: "lost", pageSize: 3 }), retry: 0 });
+  const found = useQuery({ queryKey: ["reports", "search", "found", "recent"], queryFn: () => reportService.search({ kind: "found", pageSize: 3 }), retry: 0 });
+  const loading = lost.isLoading || found.isLoading;
+  const a = lost.data?.items ?? [];
+  const b = found.data?.items ?? [];
+  const recentItems = Array.from({ length: 3 }, (_, i) => [a[i], b[i]]).flat().filter((r) => !!r).slice(0, 3);
   return (
     <>
       <section className="bg-gradient-to-b from-navy-900 to-navy-800 text-white">
@@ -32,7 +41,7 @@ export default function LandingPage() {
             <p className="mt-4 text-base text-slate-300 sm:text-lg">
               Report a lost or found item in minutes. Findly AI is built to suggest possible matches from photos and descriptions, while keeping ownership checks safe and private.
             </p>
-            <form action="/reports" className="mt-7 flex flex-col gap-2 sm:flex-row" role="search">
+            <form action="/search" className="mt-7 flex flex-col gap-2 sm:flex-row" role="search">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input name="q" aria-label="Search items" placeholder="Search wallet, keys, laptop…" className="h-12 w-full rounded-xl bg-white pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400" />
@@ -45,11 +54,13 @@ export default function LandingPage() {
             </div>
           </div>
           <div className="hidden rounded-2xl border border-white/10 bg-white/5 p-6 lg:block" aria-hidden="true">
-            <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-teal-300">Planned matching preview (illustration)</p>
-            <div className="grid grid-cols-2 gap-4">
-              {recentItems.slice(0, 2).map((r) => <ItemCard key={r.id} report={r} />)}
-            </div>
-            <p className="mt-4 text-sm text-slate-300">Suggestions will compare images, descriptions and details. A person always verifies ownership.</p>
+            <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-teal-300">How suggestions are built</p>
+            <ul className="space-y-3 text-sm text-slate-200">
+              {["Image similarity (CLIP embeddings)", "Description similarity (Sentence Transformers)", "Category, color and brand", "Approximate location and date"].map((t) => (
+                <li key={t} className="flex items-center gap-3 rounded-xl bg-white/10 px-4 py-3"><Sparkles className="h-4 w-4 text-teal-300" />{t}</li>
+              ))}
+            </ul>
+            <p className="mt-4 text-sm text-slate-300">Scores are similarity suggestions. A person always verifies ownership.</p>
           </div>
           </div>
         </div>
@@ -88,12 +99,14 @@ export default function LandingPage() {
 
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3"><h2 className="text-2xl font-bold text-navy-900 sm:text-3xl">Recently reported</h2><PreviewBadge /></div>
-          <Button asChild variant="outline" size="sm"><Link href="/reports">View all</Link></Button>
+          <div className="flex items-center gap-3"><h2 className="text-2xl font-bold text-navy-900 sm:text-3xl">Recently reported</h2></div>
+          <Button asChild variant="outline" size="sm"><Link href="/search">Search all</Link></Button>
         </div>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {recentItems.map((r) => <ItemCard key={r.id} report={r} />)}
-        </div>
+        {loading ? <div className="mt-6"><ListSkeleton count={3} /></div> : recentItems.length === 0 ? (
+          <p className="mt-6 rounded-2xl border border-dashed border-border bg-white p-8 text-center text-sm text-muted">No reports have been published yet, or the server is not reachable.</p>
+        ) : (
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{recentItems.map((r) => <ItemCard key={r.id} report={r} />)}</div>
+        )}
       </section>
 
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
