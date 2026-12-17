@@ -53,7 +53,7 @@ export function ReportForm({ kind, report }: { kind: ReportKind; report?: Report
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-6 lg:grid-cols-3">
       <Card className="space-y-5 p-5 sm:p-6 lg:col-span-2">
-        <h2 className="text-lg font-bold text-navy-900">Item details</h2>
+        <h2 className="text-lg font-bold text-foreground">Item details</h2>
         <FormField label="Item title" error={errors.title?.message}>
           <Input placeholder="e.g. Black leather wallet" {...register("title")} />
         </FormField>
@@ -94,7 +94,7 @@ export function ReportForm({ kind, report }: { kind: ReportKind; report?: Report
       </Card>
       <div className="space-y-6">
         <Card className="space-y-4 p-5 sm:p-6">
-          <h2 className="text-lg font-bold text-navy-900">Images</h2>
+          <h2 className="text-lg font-bold text-foreground">Images</h2>
           {keptImages.length > 0 && (
             <ul className="grid grid-cols-3 gap-3">
               {keptImages.map((img) => (

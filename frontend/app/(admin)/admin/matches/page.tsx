@@ -23,7 +23,7 @@ export default function AdminMatches() {
             <Card key={m.id} className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><p className="font-semibold text-slate-900">{m.lost.title} ↔ {m.found.title}</p><p className="text-xs text-muted">Lost: {m.lost.location} · Found: {m.found.location}</p></div>
-                <div className="flex items-center gap-2"><MatchLevelBadge level={m.level} /><Badge tone={m.status === "invalid" ? "red" : m.status === "valid" ? "green" : "slate"}>{m.status}</Badge><span className="text-sm font-bold text-navy-900">{m.score === null ? "n/a" : `${Math.round(m.score * 100)}%`}</span></div>
+                <div className="flex items-center gap-2"><MatchLevelBadge level={m.level} /><Badge tone={m.status === "invalid" ? "red" : m.status === "valid" ? "green" : "slate"}>{m.status}</Badge><span className="text-sm font-bold text-foreground">{m.score === null ? "n/a" : `${Math.round(m.score * 100)}%`}</span></div>
               </div>
               <p className="mt-3 text-sm text-slate-600">{m.explanation}</p>
               <div className="mt-4 flex flex-wrap gap-2">

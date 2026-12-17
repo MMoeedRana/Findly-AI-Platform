@@ -18,7 +18,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold tracking-tight text-navy-900 sm:text-3xl">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted sm:text-base">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -55,7 +55,7 @@ export function StatCard({ label, value, icon: Icon, hint, tone = "indigo" }: { 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted">{label}</p>
-          <p className="mt-1 text-3xl font-bold text-navy-900">{value}</p>
+          <p className="mt-1 text-3xl font-bold text-foreground">{value}</p>
         </div>
         <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", tones[tone])}>
           <Icon className="h-5 w-5" />
@@ -379,7 +379,7 @@ export function MatchCard({ match, readOnly }: { match: MatchSuggestion; readOnl
           <MatchLevelBadge level={match.level} />
           <div className="text-right">
             <p className="text-xs text-muted">Similarity score (not a probability of ownership)</p>
-            <p className="text-2xl font-bold text-navy-900">{pct(match.score)}</p>
+            <p className="text-2xl font-bold text-foreground">{pct(match.score)}</p>
           </div>
         </div>
         <div className="rounded-xl bg-slate-50 p-3 text-sm">

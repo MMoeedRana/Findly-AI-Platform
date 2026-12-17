@@ -37,7 +37,7 @@ export function Button({ className, variant, size, asChild, ...props }: ButtonPr
 
 /* ---------- Form controls ---------- */
 const controlClass =
-  "w-full rounded-xl border border-border bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-brand focus:outline-none focus:ring-2 focus:ring-indigo-brand/20 disabled:bg-slate-50";
+  "w-full rounded-xl border border-border bg-card px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-brand focus:outline-none focus:ring-2 focus:ring-indigo-brand/20 disabled:bg-slate-50";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => <input ref={ref} className={cn(controlClass, "h-11", className)} {...props} />,
@@ -155,7 +155,7 @@ export function ConfirmDialog({
       <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-navy-950/50" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl">
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-6 shadow-xl">
           <DialogPrimitive.Title className="text-lg font-bold text-slate-900">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="mt-2 text-sm text-slate-600">{description}</DialogPrimitive.Description>
           <div className="mt-6 flex justify-end gap-3">
@@ -184,7 +184,7 @@ export function ConfirmDialog({
 /* ---------- Empty state & pagination ---------- */
 export function EmptyState({ title, text, action }: { title: string; text: string; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-white px-6 py-12 text-center">
+    <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-brand">
         <Inbox className="h-6 w-6" />
       </div>

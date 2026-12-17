@@ -95,3 +95,21 @@ export interface Paged<T> {
   page: number;
   pages: number;
 }
+
+export const BRAND_ICONS = ["home", "search", "info", "help", "dashboard", "lost", "found", "reports", "matches", "claims", "bell", "user", "settings", "users", "flag", "gavel", "chart", "palette", "link"] as const;
+export type BrandIcon = (typeof BRAND_ICONS)[number];
+export interface BrandLink {
+  label: string;
+  href: string;
+  icon: BrandIcon;
+  visible: boolean;
+}
+export const BRAND_COLOR_KEYS = ["primary", "accent", "sidebar", "footer", "background", "text", "card", "border", "muted"] as const;
+export type BrandColorKey = (typeof BRAND_COLOR_KEYS)[number];
+export interface Branding {
+  name: string;
+  tagline: string;
+  footer_text: string;
+  colors: Record<BrandColorKey, string>;
+  links: { public: BrandLink[]; user: BrandLink[]; admin: BrandLink[] };
+}

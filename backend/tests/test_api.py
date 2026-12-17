@@ -263,3 +263,38 @@ def test_admin_categories_and_settings(make_client):
     assert "Umbrellas" not in [c["name"] for c in make_client().get("/api/v1/reports/categories").json()]
     cfg = admin.get("/api/v1/admin/settings").json()
     assert cfg["weights"]["image"] == 0.4 and "password" not in str(cfg).lower()
+
+
+# ---------- branding ----------
+def test_branding_public_read_admin_edit_and_validation(make_client):
+    anon, admin, user = make_client(), make_client(), make_client()
+    default = anon.get("/api/v1/branding").json()
+    assert default["name"] == "Findly AI" and default["colors"]["primary"] == "#4f46e5"
+    user.signup("Alice Khan", "alice@example.com")
+    assert user.put("/api/v1/admin/branding", json=default).status_code == 403
+    assert anon.put("/api/v1/admin/branding", json=default).status_code == 401
+    admin.login("admin@example.com", "Admin12345")
+    new = {**default, "name": "  Campus Finder ", "colors": {**default["colors"], "primary": "#B91C1C"}}
+    new["links"] = {**default["links"], "public": [{"label": "Lost?", "href": "https://example.org/x", "icon": "link", "visible": True}]}
+    r = admin.put("/api/v1/admin/branding", json=new)
+    assert r.status_code == 200, r.text
+    saved = anon.get("/api/v1/branding").json()
+    assert saved["name"] == "Campus Finder" and saved["colors"]["primary"] == "#b91c1c" and saved["links"]["public"][0]["href"] == "https://example.org/x"
+    bad_color = {**new, "colors": {**new["colors"], "accent": "red"}}
+    assert admin.put("/api/v1/admin/branding", json=bad_color).status_code == 422
+    for href in ("javascript:alert(1)", "//evil.example", "http://plain.example", "relative"):
+        bad = {**new, "links": {**new["links"], "public": [{"label": "x", "href": href, "icon": "link", "visible": True}]}}
+        assert admin.put("/api/v1/admin/branding", json=bad).status_code == 422, href
+    assert admin.put("/api/v1/admin/branding", json={**new, "name": "x"}).status_code == 422
+
+
+def test_branding_admin_links_cannot_lock_out_and_reset(make_client):
+    admin, anon = make_client(), make_client()
+    admin.login("admin@example.com", "Admin12345")
+    b = admin.get("/api/v1/branding").json()
+    b["links"]["admin"] = [{"label": "Users", "href": "/admin/users", "icon": "users", "visible": True}, {"label": "Branding", "href": "/admin/branding", "icon": "palette", "visible": False}]
+    saved = admin.put("/api/v1/admin/branding", json=b).json()
+    hrefs = {l["href"]: l["visible"] for l in saved["links"]["admin"]}
+    assert hrefs["/admin"] and hrefs["/admin/branding"] and "/admin/users" in hrefs
+    assert admin.post("/api/v1/admin/branding/reset").json()["links"]["admin"][0]["href"] == "/admin"
+    assert anon.get("/api/v1/branding").json()["name"] == "Findly AI"

@@ -12,6 +12,10 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        {/* Apply the last known brand colors before first paint, so the page does not flash the default colors. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{var c=JSON.parse(localStorage.getItem("findly-brand-colors")||"{}");for(var k in c)document.documentElement.style.setProperty(k,c[k])}catch(e){}` }} />
+      </head>
       <body className="antialiased">
         <Providers>{children}</Providers>
       </body>

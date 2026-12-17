@@ -39,7 +39,7 @@ export default function LandingPage() {
             </span>
             <h1 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-5xl">Lost something on campus? Let us help you find it.</h1>
             <p className="mt-4 text-base text-slate-300 sm:text-lg">
-              Report a lost or found item in minutes. Findly AI is built to suggest possible matches from photos and descriptions, while keeping ownership checks safe and private.
+              Report a lost or found item in minutes. This platform is built to suggest possible matches from photos and descriptions, while keeping ownership checks safe and private.
             </p>
             <form action="/search" className="mt-7 flex flex-col gap-2 sm:flex-row" role="search">
               <div className="relative flex-1">
@@ -49,7 +49,7 @@ export default function LandingPage() {
               <Button type="submit" variant="accent" size="lg">Search</Button>
             </form>
             <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-              <Button asChild size="lg" className="bg-white text-navy-900 hover:bg-slate-100"><Link href="/report/lost"><PackageSearch className="h-5 w-5" />Report lost item</Link></Button>
+              <Button asChild size="lg" className="bg-white text-foreground hover:bg-slate-100"><Link href="/report/lost"><PackageSearch className="h-5 w-5" />Report lost item</Link></Button>
               <Button asChild size="lg" variant="indigo"><Link href="/report/found"><PackageCheck className="h-5 w-5" />Report found item</Link></Button>
             </div>
           </div>
@@ -67,7 +67,7 @@ export default function LandingPage() {
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-        <h2 className="text-2xl font-bold text-navy-900 sm:text-3xl">How it works</h2>
+        <h2 className="text-2xl font-bold text-foreground sm:text-3xl">How it works</h2>
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {steps.map((s, i) => (
             <Card key={s.title} className="p-5">
@@ -84,7 +84,7 @@ export default function LandingPage() {
 
       <section className="bg-white py-14">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <h2 className="text-2xl font-bold text-navy-900 sm:text-3xl">Built for trust</h2>
+          <h2 className="text-2xl font-bold text-foreground sm:text-3xl">Built for trust</h2>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {features.map((f) => (
               <div key={f.title} className="rounded-2xl border border-border p-5">
@@ -99,7 +99,7 @@ export default function LandingPage() {
 
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3"><h2 className="text-2xl font-bold text-navy-900 sm:text-3xl">Recently reported</h2></div>
+          <div className="flex items-center gap-3"><h2 className="text-2xl font-bold text-foreground sm:text-3xl">Recently reported</h2></div>
           <Button asChild variant="outline" size="sm"><Link href="/search">Search all</Link></Button>
         </div>
         {loading ? <div className="mt-6"><ListSkeleton count={3} /></div> : recentItems.length === 0 ? (

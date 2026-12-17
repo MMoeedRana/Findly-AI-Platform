@@ -27,11 +27,11 @@ export default function AdminOverview() {
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">
-          <h2 className="mb-4 text-lg font-bold text-navy-900">Reports over time (last 6 months)</h2>
+          <h2 className="mb-4 text-lg font-bold text-foreground">Reports over time (last 6 months)</h2>
           {(stats.data?.reports_over_time.length ?? 0) === 0 ? <p className="text-sm text-muted">No reports in this period yet.</p> : <BarChart data={stats.data!.reports_over_time.map((m) => ({ label: m.month.slice(5), lost: m.lost, found: m.found }))} />}
         </Card>
         <Card className="p-5">
-          <h2 className="mb-3 text-lg font-bold text-navy-900">Recent activity</h2>
+          <h2 className="mb-3 text-lg font-bold text-foreground">Recent activity</h2>
           {(audit.data?.length ?? 0) === 0 ? <p className="text-sm text-muted">No activity recorded yet.</p> : (
             <ul className="space-y-3 text-sm text-slate-600">{audit.data!.map((a) => <li key={a.id} className="border-l-2 border-indigo-brand pl-3"><span className="font-medium text-slate-800">{a.action.replaceAll("_", " ")}</span><br /><span className="text-xs text-muted">{timeAgo(a.created_at)}</span></li>)}</ul>
           )}

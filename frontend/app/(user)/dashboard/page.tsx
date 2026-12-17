@@ -36,7 +36,7 @@ export default function DashboardPage() {
         <StatCard label="Open claims" value={num(claims, pending)} icon={FileSearch} tone="amber" hint="Yours and received" />
       </div>
 
-      <h2 className="mb-3 mt-8 text-lg font-bold text-navy-900">Recent reports</h2>
+      <h2 className="mb-3 mt-8 text-lg font-bold text-foreground">Recent reports</h2>
       {lost.isLoading || found.isLoading ? <ListSkeleton count={3} /> : lost.isError ? <ErrorState error={lost.error} onRetry={() => lost.refetch()} /> : recent.length === 0 ? (
         <Card className="p-6 text-center text-sm text-muted">You have no reports yet. Create your first report to start matching.</Card>
       ) : (
@@ -45,7 +45,7 @@ export default function DashboardPage() {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <Card className="min-w-0 p-5">
-          <h2 className="mb-3 text-lg font-bold text-navy-900">Recent match suggestions</h2>
+          <h2 className="mb-3 text-lg font-bold text-foreground">Recent match suggestions</h2>
           {matches.isLoading ? <Skeleton className="h-20 w-full" /> : (matches.data?.items.length ?? 0) === 0 ? (
             <p className="text-sm text-muted">No suggestions yet. They appear after a compatible report is found.</p>
           ) : (
@@ -61,7 +61,7 @@ export default function DashboardPage() {
           <Button asChild variant="ghost" size="sm" className="mt-2"><Link href="/matches">View all matches</Link></Button>
         </Card>
         <Card className="min-w-0 p-5">
-          <h2 className="mb-3 text-lg font-bold text-navy-900">Recent notifications</h2>
+          <h2 className="mb-3 text-lg font-bold text-foreground">Recent notifications</h2>
           {notes.isLoading ? <Skeleton className="h-20 w-full" /> : (notes.data?.items.length ?? 0) === 0 ? <p className="text-sm text-muted">You have no notifications.</p> : (
             <ul className="divide-y divide-border">
               {notes.data!.items.slice(0, 4).map((n) => (

@@ -18,7 +18,7 @@ export default function HelpPage() {
       <PageHeader title="Help and contact" description="Find quick answers or send a message to the support team." />
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-3">
-          <h2 className="text-lg font-bold text-navy-900">Frequently asked questions</h2>
+          <h2 className="text-lg font-bold text-foreground">Frequently asked questions</h2>
           {faqs.map((f) => (
             <Card key={f.q} className="p-0">
               <details className="group p-4">
@@ -29,7 +29,7 @@ export default function HelpPage() {
           ))}
         </div>
         <Card className="p-6">
-          <h2 className="mb-4 text-lg font-bold text-navy-900">Contact us</h2>
+          <h2 className="mb-4 text-lg font-bold text-foreground">Contact us</h2>
           <ContactForm />
         </Card>
       </div>

@@ -27,7 +27,7 @@ export default function AdminSettings() {
       <PageHeader title="Platform settings" description="Report categories and the active configuration." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
-          <h2 className="mb-4 text-lg font-bold text-navy-900">Report categories</h2>
+          <h2 className="mb-4 text-lg font-bold text-foreground">Report categories</h2>
           <ul className="mb-4 flex flex-wrap gap-2">
             {(cats.data ?? []).map((cat) => (
               <li key={cat.id}>
@@ -42,7 +42,7 @@ export default function AdminSettings() {
           {add.isError && <p role="alert" className="mt-2 text-sm text-red-600">{(add.error as Error).message}</p>}
         </Card>
         <Card className="p-6">
-          <h2 className="mb-4 text-lg font-bold text-navy-900">Active configuration (read only)</h2>
+          <h2 className="mb-4 text-lg font-bold text-foreground">Active configuration (read only)</h2>
           <dl className="space-y-2 text-sm">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-muted">{k}</dt><dd className="text-right font-medium text-slate-900">{v}</dd></div>)}</dl>
           <div className="mt-4"><Notice>These values come from server environment variables. Change them in the backend .env file and restart.</Notice></div>
         </Card>

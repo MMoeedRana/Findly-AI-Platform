@@ -1,6 +1,6 @@
 // Typed service layer for the FastAPI backend. Components never call fetch directly.
 import type {
-  AppNotification, Category, Claim, ClaimStatus, MatchSuggestion, Paged, Report, ReportKind, ReportStatus, UserRecord,
+  AppNotification, Branding, Category, Claim, ClaimStatus, MatchSuggestion, Paged, Report, ReportKind, ReportStatus, UserRecord,
 } from "./types";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
@@ -179,4 +179,10 @@ export const adminService = {
   addCategory: (name: string) => request("/admin/categories", { method: "POST", json: { name } }),
   toggleCategory: (id: string) => request(`/admin/categories/${id}/toggle`, { method: "POST" }),
   settings: () => request<PlatformSettings>("/admin/settings"),
+};
+
+export const brandingService = {
+  get: () => request<Branding>("/branding"),
+  save: (b: Branding) => request<Branding>("/admin/branding", { method: "PUT", json: b }),
+  reset: () => request<Branding>("/admin/branding/reset", { method: "POST" }),
 };

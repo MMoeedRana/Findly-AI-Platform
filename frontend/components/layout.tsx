@@ -6,36 +6,44 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   BarChart3, Bell, ClipboardList, FileSearch, Flag, Gavel, Home, LayoutDashboard, LogOut, Menu, PackageCheck, PackageSearch,
-  Search, Settings, ShieldCheck, Sparkles, User, Users, X, type LucideIcon,
+  CircleHelp, Info, Link2, Palette, Search, Settings, ShieldCheck, Sparkles, User, Users, X, type LucideIcon,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthGuard, useMe } from "@/components/auth";
 import { Button } from "@/components/ui";
+import { useBrand } from "@/components/brand";
 import { authService, notificationService } from "@/lib/api";
+import type { BrandIcon, BrandLink } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const ICONS: Record<BrandIcon, LucideIcon> = {
+  home: Home, search: Search, info: Info, help: CircleHelp, dashboard: LayoutDashboard, lost: PackageSearch, found: PackageCheck, reports: ClipboardList, matches: Sparkles, claims: FileSearch,
+  bell: Bell, user: User, settings: Settings, users: Users, flag: Flag, gavel: Gavel, chart: BarChart3, palette: Palette, link: Link2,
+};
+export const brandIcon = (name: BrandIcon) => ICONS[name] ?? Link2;
+const isExternal = (href: string) => href.startsWith("https://");
+/** A link from the branding settings: internal paths use the router, https links open in a new tab. */
+function BrandAnchor({ link, ...props }: { link: BrandLink } & Omit<React.ComponentProps<typeof Link>, "href">) {
+  return isExternal(link.href) ? <a href={link.href} target="_blank" rel="noopener noreferrer" {...(props as object)} /> : <Link href={link.href} {...props} />;
+}
+
 export function Logo({ light }: { light?: boolean }) {
+  const { name } = useBrand();
   return (
-    <Link href="/" className="flex items-center gap-2 font-bold" aria-label="Findly AI home">
+    <Link href="/" className="flex items-center gap-2 font-bold" aria-label={`${name} home`}>
       <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-brand to-teal-brand text-white">
         <Search className="h-5 w-5" />
       </span>
-      <span className={cn("text-lg tracking-tight", light ? "text-white" : "text-navy-900")}>Findly AI</span>
+      <span className={cn("text-lg tracking-tight", light ? "text-white" : "text-foreground")}>{name}</span>
     </Link>
   );
 }
-
-const publicLinks = [
-  { href: "/", label: "Home" },
-  { href: "/search", label: "Search items" },
-  { href: "/about", label: "About" },
-  { href: "/help", label: "Help" },
-];
 
 export function Navbar() {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const { data: me } = useMe();
+  const publicLinks = useBrand().links.public.filter((x) => x.visible);
   const authLinks = me ? (
     <Button asChild size="sm"><Link href="/dashboard">Dashboard</Link></Button>
   ) : (
@@ -50,16 +58,16 @@ export function Navbar() {
         <Logo />
         <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
           {publicLinks.map((l) => (
-            <Link
+            <BrandAnchor
               key={l.href}
-              href={l.href}
+              link={l}
               className={cn(
                 "rounded-lg px-3 py-2 text-sm font-medium",
-                pathname === l.href ? "bg-slate-100 text-navy-900" : "text-slate-600 hover:text-navy-900",
+                pathname === l.href ? "bg-slate-100 text-foreground" : "text-slate-600 hover:text-foreground",
               )}
             >
               {l.label}
-            </Link>
+            </BrandAnchor>
           ))}
         </nav>
         <div className="hidden items-center gap-2 md:flex">{authLinks}</div>
@@ -70,9 +78,9 @@ export function Navbar() {
       {open && (
         <div className="border-t border-border bg-white px-4 pb-4 md:hidden">
           {publicLinks.map((l) => (
-            <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="block rounded-lg px-3 py-3 text-sm font-medium text-slate-700">
+            <BrandAnchor key={l.href} link={l} onClick={() => setOpen(false)} className="block rounded-lg px-3 py-3 text-sm font-medium text-slate-700">
               {l.label}
-            </Link>
+            </BrandAnchor>
           ))}
           <div className="mt-2 flex gap-2">{authLinks}</div>
         </div>
@@ -82,14 +90,13 @@ export function Navbar() {
 }
 
 export function Footer() {
+  const brand = useBrand();
   return (
     <footer className="bg-navy-950 text-slate-300">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-4">
         <div className="md:col-span-2">
           <Logo light />
-          <p className="mt-3 max-w-sm text-sm text-slate-400">
-            A smart lost and found platform for universities. AI-assisted suggestions help people find their belongings faster.
-          </p>
+          <p className="mt-3 max-w-sm text-sm text-slate-400">{brand.tagline}</p>
         </div>
         <div>
           <h4 className="mb-3 text-sm font-semibold text-white">Platform</h4>
@@ -110,7 +117,7 @@ export function Footer() {
         </div>
       </div>
       <div className="border-t border-white/10 py-4 text-center text-xs text-slate-500">
-        © 2026 Findly AI. Final year project, Department of Computer Science.
+        © 2026 {brand.name}. {brand.footer_text}
       </div>
     </footer>
   );
@@ -122,28 +129,6 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
 }
-
-export const userNav: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/report/lost", label: "Report Lost", icon: PackageSearch },
-  { href: "/report/found", label: "Report Found", icon: PackageCheck },
-  { href: "/reports", label: "My Reports", icon: ClipboardList },
-  { href: "/matches", label: "Matches", icon: Sparkles },
-  { href: "/claims", label: "Claims", icon: FileSearch },
-  { href: "/notifications", label: "Notifications", icon: Bell },
-  { href: "/profile", label: "Profile", icon: User },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
-
-export const adminNav: NavItem[] = [
-  { href: "/admin", label: "Overview", icon: LayoutDashboard },
-  { href: "/admin/users", label: "Users", icon: Users },
-  { href: "/admin/reports", label: "Reports", icon: Flag },
-  { href: "/admin/claims", label: "Claims", icon: Gavel },
-  { href: "/admin/matches", label: "Matches", icon: Sparkles },
-  { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/admin/settings", label: "Settings", icon: Settings },
-];
 
 function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -169,9 +154,9 @@ function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?
         {[...items, ...(me?.role === "admin" && !admin ? [{ href: "/admin", label: "Admin panel", icon: ShieldCheck }] : [])].map((item) => {
           const active = item.href === "/admin" || item.href === "/dashboard" ? pathname === item.href : pathname.startsWith(item.href);
           return (
-            <Link
+            <BrandAnchor
               key={item.href}
-              href={item.href}
+              link={{ ...item, icon: "link", visible: true }}
               onClick={onNavigate}
               className={cn(
                 "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
@@ -179,7 +164,7 @@ function SidebarContent({ items, admin, onNavigate }: { items: NavItem[]; admin?
               )}
             >
               <item.icon className="h-5 w-5" /> {item.label}
-            </Link>
+            </BrandAnchor>
           );
         })}
       </nav>
@@ -200,7 +185,8 @@ export function DashboardShell({ children, admin }: { children: React.ReactNode;
   const { data: me } = useMe();
   const { data: unread } = useQuery({ queryKey: ["unread"], queryFn: notificationService.unreadCount, enabled: !!me, refetchInterval: 30_000 });
   const initials = (me?.name ?? "?").split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-  const items = admin ? adminNav : userNav;
+  const { name, links } = useBrand();
+  const items: NavItem[] = (admin ? links.admin : links.user).filter((x) => x.visible).map((x) => ({ href: x.href, label: x.label, icon: brandIcon(x.icon) }));
   return (
     <div className="min-h-screen lg:flex">
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">
@@ -222,7 +208,7 @@ export function DashboardShell({ children, admin }: { children: React.ReactNode;
             <button className="cursor-pointer rounded-lg p-2 hover:bg-slate-100 lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
               <Menu className="h-6 w-6" />
             </button>
-            <span className="font-semibold text-navy-900 lg:hidden">Findly AI</span>
+            <span className="font-semibold text-foreground lg:hidden">{name}</span>
             <span className="hidden text-sm font-medium text-muted lg:block">{admin ? "Administration" : "My workspace"}</span>
           </div>
           <div className="flex items-center gap-2">

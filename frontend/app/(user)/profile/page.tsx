@@ -21,9 +21,9 @@ export default function ProfilePage() {
           <p className="mt-3 text-xs text-muted">Profile photos are not supported yet.</p>
         </Card>
         <div className="space-y-6 lg:col-span-2">
-          <Card className="p-6"><h2 className="mb-4 text-lg font-bold text-navy-900">Personal information</h2><ProfileForm me={me} /></Card>
+          <Card className="p-6"><h2 className="mb-4 text-lg font-bold text-foreground">Personal information</h2><ProfileForm me={me} /></Card>
           <Card className="p-6">
-            <h2 className="mb-3 text-lg font-bold text-navy-900">Account information</h2>
+            <h2 className="mb-3 text-lg font-bold text-foreground">Account information</h2>
             <dl className="grid gap-3 text-sm sm:grid-cols-3">
               <div><dt className="text-muted">Role</dt><dd className="font-medium capitalize">{me.role}</dd></div>
               <div><dt className="text-muted">Status</dt><dd><Badge tone="green">Active</Badge></dd></div>

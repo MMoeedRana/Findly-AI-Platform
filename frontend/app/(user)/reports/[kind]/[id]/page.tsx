@@ -77,7 +77,7 @@ export default function ReportDetailsPage({ params }: { params: Promise<{ kind: 
           </Card>
           {r.isOwner && (
             <Card className="p-5">
-              <h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><Sparkles className="h-5 w-5 text-indigo-brand" />Possible matches</h2>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-foreground"><Sparkles className="h-5 w-5 text-indigo-brand" />Possible matches</h2>
               {matches.isLoading ? <Skeleton className="mt-3 h-16 w-full" /> : (matches.data?.items.length ?? 0) === 0 ? (
                 <p className="mt-2 text-sm text-muted">No suggestions yet. They appear when a compatible report exists.</p>
               ) : (
@@ -96,7 +96,7 @@ export default function ReportDetailsPage({ params }: { params: Promise<{ kind: 
         </div>
         <div className="space-y-4">
           <Card className="p-5">
-            <h2 className="font-bold text-navy-900">Claims and contact</h2>
+            <h2 className="font-bold text-foreground">Claims and contact</h2>
             <p className="mt-2 text-sm text-muted">Contact details stay private. Claims are submitted from a suggested match, then reviewed before anything is handed over.</p>
             <Button asChild className="mt-4 w-full" variant="outline"><Link href="/claims">View claims</Link></Button>
           </Card>

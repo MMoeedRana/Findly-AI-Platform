@@ -23,9 +23,9 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" description="Password, notification and privacy preferences." />
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-6"><h2 className="mb-4 text-lg font-bold text-navy-900">Change password</h2><PasswordForm /></Card>
+        <Card className="p-6"><h2 className="mb-4 text-lg font-bold text-foreground">Change password</h2><PasswordForm /></Card>
         <Card className="p-6">
-          <h2 className="mb-4 text-lg font-bold text-navy-900">Preferences</h2>
+          <h2 className="mb-4 text-lg font-bold text-foreground">Preferences</h2>
           <ul className="divide-y divide-border">
             {prefs.map((p) => (
               <li key={p.key} className="flex items-center justify-between gap-4 py-3">
