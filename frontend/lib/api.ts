@@ -159,7 +159,7 @@ export const notificationService = {
 };
 
 export interface Analytics {
-  totals: { users: number; lost_reports: number; found_reports: number; matches: number; pending_claims: number; resolved_reports: number };
+  totals: { users: number; lost_reports: number; found_reports: number; matches: number; pending_claims: number; resolved_reports: number; failed_jobs: number; completed_claims: number; approved_claims: number };
   reports_over_time: { month: string; lost: number; found: number }[];
   category_distribution: { category: string; count: number }[];
   match_status_counts: Record<string, number>;
@@ -181,6 +181,9 @@ export const adminService = {
   reviewMatch: async (id: string, status: "valid" | "invalid") => mapMatch(await request(`/admin/matches/${id}`, { method: "PATCH", json: { match_status: status } })),
   retryMatch: (id: string) => request(`/admin/matches/${id}/retry`, { method: "POST" }),
   analytics: () => request<Analytics>("/admin/analytics"),
+  aiStatus: () => request<AiStatus>("/admin/ai/status"),
+  aiJobs: (status?: string, page = 1) => request<{ items: AiJob[]; total: number; page: number; pages: number }>(`/admin/ai/jobs${qs({ job_status: status, page })}`),
+  retryJob: (id: string) => request(`/admin/ai/jobs/${id}/retry`, { method: "POST" }),
   audit: () => request<{ id: string; action: string; entity_type: string; created_at: string }[]>("/admin/audit?limit=8"),
   categories: () => request<{ id: string; name: string; is_active: boolean }[]>("/admin/categories"),
   addCategory: (name: string) => request("/admin/categories", { method: "POST", json: { name } }),
@@ -198,3 +201,9 @@ export const brandingService = {
 
 export interface PublicStats { lost_reports: number; found_reports: number; returned: number; suggested_matches: number }
 export const statsService = { publicStats: () => request<PublicStats>("/stats/public") };
+
+export interface AiStatus {
+  ai_enabled: boolean; image_model: string; text_model: string; worker_mode: string; jobs: Record<"queued" | "running" | "done" | "failed", number>;
+  weights: Record<string, number>; thresholds: Record<string, number>; max_candidates: number; max_date_gap_days: number;
+}
+export interface AiJob { id: string; kind: string; report_id: string; status: string; attempts: number; max_attempts: number; last_error: string | null; created_at: string; finished_at: string | null }

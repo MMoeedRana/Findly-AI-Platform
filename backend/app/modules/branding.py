@@ -32,7 +32,7 @@ DEFAULT_LINKS = {
     "public": [_l("Home", "/", "home"), _l("Search items", "/search", "search"), _l("About", "/about", "info"), _l("Help", "/help", "help")],
     "user": [_l("Dashboard", "/dashboard", "dashboard"), _l("Report Lost", "/report/lost", "lost"), _l("Report Found", "/report/found", "found"), _l("My Reports", "/reports", "reports"), _l("Matches", "/matches", "matches"),
              _l("Claims", "/claims", "claims"), _l("Notifications", "/notifications", "bell"), _l("Profile", "/profile", "user"), _l("Settings", "/settings", "settings")],
-    "admin": [_l("Overview", "/admin", "dashboard"), _l("Users", "/admin/users", "users"), _l("Reports", "/admin/reports", "flag"), _l("Claims", "/admin/claims", "gavel"), _l("Matches", "/admin/matches", "matches"),
+    "admin": [_l("Overview", "/admin", "dashboard"), _l("Users", "/admin/users", "users"), _l("Reports", "/admin/reports", "flag"), _l("Claims", "/admin/claims", "gavel"), _l("Matches", "/admin/matches", "matches"), _l("AI processing", "/admin/ai", "chart"),
               _l("Analytics", "/admin/analytics", "chart"), _l("Branding", "/admin/branding", "palette"), _l("Settings", "/admin/settings", "settings")],
 }
 # Links an administrator can never hide or remove, so the branding page cannot be locked out.

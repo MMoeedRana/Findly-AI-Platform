@@ -106,7 +106,7 @@ export default function LandingPage() {
       </section>
 
       {hasStats && (
-        <section className="mx-auto -mt-8 max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <section className="relative z-10 mx-auto -mt-10 max-w-[1440px] px-4 sm:px-6 lg:px-8">
           <Reveal>
             <Card className="grid grid-cols-2 divide-border p-2 shadow-lift sm:grid-cols-4 sm:divide-x">
               {[["Lost reports", s!.lost_reports], ["Found reports", s!.found_reports], ["Suggested matches", s!.suggested_matches], ["Items returned", s!.returned]].map(([l, v]) => (

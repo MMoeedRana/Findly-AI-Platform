@@ -19,7 +19,7 @@ export const DEFAULT_BRAND: Branding = {
     public: [l("Home", "/", "home"), l("Search items", "/search", "search"), l("About", "/about", "info"), l("Help", "/help", "help")],
     user: [l("Dashboard", "/dashboard", "dashboard"), l("Report Lost", "/report/lost", "lost"), l("Report Found", "/report/found", "found"), l("My Reports", "/reports", "reports"), l("Matches", "/matches", "matches"),
       l("Claims", "/claims", "claims"), l("Notifications", "/notifications", "bell"), l("Profile", "/profile", "user"), l("Settings", "/settings", "settings")],
-    admin: [l("Overview", "/admin", "dashboard"), l("Users", "/admin/users", "users"), l("Reports", "/admin/reports", "flag"), l("Claims", "/admin/claims", "gavel"), l("Matches", "/admin/matches", "matches"),
+    admin: [l("Overview", "/admin", "dashboard"), l("Users", "/admin/users", "users"), l("Reports", "/admin/reports", "flag"), l("Claims", "/admin/claims", "gavel"), l("Matches", "/admin/matches", "matches"), l("AI processing", "/admin/ai", "chart"),
       l("Analytics", "/admin/analytics", "chart"), l("Branding", "/admin/branding", "palette"), l("Settings", "/admin/settings", "settings")],
   },
 };

@@ -19,7 +19,7 @@ const NEXT: Record<string, string[]> = {
 };
 const ROLE = { claimant: "Claimant", finder: "Finder", admin: "Admin", system: "System" } as Record<string, string>;
 
-export function Timeline({ claim }: { claim: Claim }) {
+function Timeline({ claim }: { claim: Claim }) {
   const pending = claim.status === "approved" ? "Handover pending" : claim.status === "handover_pending" ? "Receipt confirmation" : null;
   return (
     <ol className="space-y-3" aria-label="Claim timeline">

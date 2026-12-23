@@ -51,7 +51,7 @@ export const MATCH_DISCLAIMER =
 export function StatCard({ label, value, icon: Icon, hint, tone = "indigo" }: { label: string; value: string | number; icon: LucideIcon; hint?: string; tone?: "indigo" | "teal" | "amber" | "blue" }) {
   const tones = { indigo: "bg-indigo-50 text-indigo-brand", teal: "bg-teal-50 text-teal-brand", amber: "bg-amber-50 text-amber-600", blue: "bg-blue-50 text-blue-600" };
   return (
-    <Card className="p-5">
+    <Card className="p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lift">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted">{label}</p>
@@ -130,8 +130,8 @@ export function ItemThumb({ category, kind, className, image }: { category: stri
 
 export function ItemCard({ report, href }: { report: Report; href?: string }) {
   return (
-    <Card className="overflow-hidden transition-shadow hover:shadow-md">
-      <ItemThumb category={report.category} kind={report.kind} image={report.images[0]?.url} className="h-36 w-full" />
+    <Card className="group overflow-hidden rounded-3xl shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-lift">
+      <div className="overflow-hidden"><ItemThumb category={report.category} kind={report.kind} image={report.images[0]?.url} className="h-44 w-full transition-transform duration-500 group-hover:scale-105" /></div>
       <div className="space-y-2 p-4">
         <div className="flex items-center justify-between gap-2">
           <Badge tone={report.kind === "lost" ? "indigo" : "teal"}>{report.kind === "lost" ? "Lost" : "Found"}</Badge>

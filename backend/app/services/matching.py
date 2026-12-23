@@ -14,8 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings, get_settings
-from app.models import (Claim, EmbeddingStatus, FoundItemReport, ItemImage, LostItemReport, Match, MatchStatus,
+from app.models import (Claim, EmbeddingStatus, FoundItemReport, ItemCategory, ItemImage, LostItemReport, Match, MatchStatus,
                         NotificationType, ReportStatus)
+from app.services import attributes
 from app.services.embeddings import KEYWORD_MODEL_ID, Embedder, ModelUnavailable, keyword_vector
 from app.services.records import notify
 from app.services.storage import get_storage
@@ -55,16 +56,8 @@ def text_score(a: list[float] | None, b: list[float] | None) -> float | None:
 
 
 def attribute_score(lost, found) -> float:
-    parts: list[tuple[float, float]] = [(1.0 if lost.category_id == found.category_id else 0.0, 0.35)]
-    lc, fc = lost.color.lower(), found.color.lower()
-    parts.append((1.0 if lc == fc else 0.4 if "other" in (lc, fc) else 0.0, 0.30))
-    if lost.brand and found.brand:
-        parts.append((1.0 if lost.brand.strip().lower() == found.brand.strip().lower() else 0.0, 0.20))
-    lt, ft = tokens(lost.title), tokens(found.title)
-    if lt and ft:
-        parts.append((jaccard(lt, ft), 0.15))
-    total = sum(w for _, w in parts)
-    return sum(v * w for v, w in parts) / total
+    name = lambda r: getattr(getattr(r, "category", None), "name", "")  # noqa: E731
+    return attributes.compare(lost, found, name(lost), name(found)).score
 
 
 def haversine_km(a, b, c, d) -> float:
@@ -95,6 +88,8 @@ class Scores:
     date: float = 0.0
     combined: float = 0.0
     notes: list[str] = field(default_factory=list)
+    attr_notes: list[str] = field(default_factory=list)
+    contradiction: bool = False
 
 
 def combine(sc: Scores, s: Settings) -> Scores:
@@ -121,28 +116,26 @@ def level_for(score: float | None, s: Settings | None = None) -> str:
 
 
 def explain(sc: Scores, lost, found) -> str:
-    bits = []
-    if lost.category_id == found.category_id:
-        bits.append("same category")
-    if lost.color.lower() == found.color.lower():
-        bits.append(f"same color ({found.color})")
-    if lost.brand and found.brand and lost.brand.lower() == found.brand.lower():
-        bits.append(f"same brand ({found.brand})")
+    """Only factors that were actually computed are listed, each with its real number."""
+    bits = list(sc.attr_notes)
     if sc.image is not None:
         bits.append(f"image similarity {sc.image:.0%}")
     if sc.text is not None:
         bits.append(f"description similarity {sc.text:.0%}")
+    bits.append(f"date compatibility {sc.date:.0%}")
     bits.append(f"location overlap {sc.location:.0%}")
-    bits.append("found within the allowed time window after the loss")
     text = "Factors: " + ", ".join(bits) + "."
     if sc.notes:
-        text += " Missing signals: " + ", ".join(sc.notes) + "."
+        text += " Notes: " + ", ".join(sc.notes) + "."
     return text + " This is a similarity suggestion, not proof of ownership."
 
 
 def score_pair(lost: LostItemReport, found: FoundItemReport, s: Settings) -> Scores | None:
     dc = date_compatibility(lost.lost_date, found.found_date, s.max_date_gap_days)
-    if dc is None or lost.category_id != found.category_id:
+    if dc is None:
+        return None
+    attr = attributes.compare(lost, found, lost.category.name if lost.category else "", found.category.name if found.category else "")
+    if lost.category_id != found.category_id and lost.category.name not in attributes.compatible_categories(found.category.name):
         return None
     li = [i.embedding for i in lost.images if i.embedding]
     fi = [i.embedding for i in found.images if i.embedding]
@@ -150,9 +143,14 @@ def score_pair(lost: LostItemReport, found: FoundItemReport, s: Settings) -> Sco
     sc = Scores(
         image=image_score(li, fi, s.image_cosine_floor),
         text=text_score(lost.text_embedding, found.text_embedding) if same_model else None,
-        attributes=attribute_score(lost, found), location=location_score(lost, found), date=dc,
+        attributes=attr.score, location=location_score(lost, found), date=dc,
     )
-    return combine(sc, s)
+    sc.attr_notes, sc.contradiction = attr.notes, attr.contradiction
+    sc = combine(sc, s)
+    if attr.contradiction:
+        sc.combined = min(sc.combined, s.threshold_potential - 0.01)  # contradicting attributes can never rank as potential or strong
+        sc.notes.append("attributes contradict, score capped")
+    return sc
 
 
 def report_text(r) -> str:
@@ -196,7 +194,9 @@ def process_report(db: Session, kind: str, report_id: uuid.UUID, embedder: Embed
     db.commit()
     errors = _ensure_embeddings(db, report, embedder)
     other = FoundItemReport if kind == "lost" else LostItemReport
-    q = select(other).where(other.status.in_(OPEN), other.category_id == report.category_id, other.user_id != report.user_id).options(selectinload(other.images))
+    names = attributes.compatible_categories(report.category.name)
+    compat_ids = [c for c in db.scalars(select(ItemCategory.id).where(ItemCategory.name.in_(names)))]
+    q = select(other).where(other.status.in_(OPEN), other.category_id.in_(compat_ids), other.user_id != report.user_id).options(selectinload(other.images), selectinload(other.category))
     if kind == "lost":
         q = q.where(other.found_date >= report.lost_date, other.found_date <= report.lost_date.fromordinal(report.lost_date.toordinal() + s.max_date_gap_days)).order_by(other.found_date.desc())
     else:
@@ -226,7 +226,7 @@ def process_report(db: Session, kind: str, report_id: uuid.UUID, embedder: Embed
     for old in db.scalars(select(Match).where(col == report.id, Match.match_status == MatchStatus.suggested)):
         if old.id not in keep and not db.scalar(select(Claim.id).where(Claim.match_id == old.id)):
             db.delete(old)  # no longer compatible after the report changed
-    report.processing_status = EmbeddingStatus.failed if errors else EmbeddingStatus.done
+    report.processing_status = EmbeddingStatus.done if not errors else EmbeddingStatus.failed if (errors and not any(i.embedding for i in report.images) and report.text_embedding_model == KEYWORD_MODEL_ID) else EmbeddingStatus.partial
     report.processing_error = "; ".join(errors)[:255] if errors else None
     db.commit()
     return stored

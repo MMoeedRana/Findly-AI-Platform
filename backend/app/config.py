@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     image_cosine_floor: float = 0.50  # cosine at or below this maps to image score 0
     max_date_gap_days: int = 60
     max_candidates: int = 200
+    worker_mode: str = "inline"  # inline: the API process runs jobs; external: only `python -m app.worker` does
+    job_max_attempts: int = 3
+    job_stale_minutes: int = 10
 
     # Optional seed admin (only used by `python -m app.seed`)
     seed_admin_email: str = ""

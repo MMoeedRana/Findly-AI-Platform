@@ -128,3 +128,36 @@ def test_unchanged_images_are_not_recomputed(make_client, category_id, env):
     with env.Session() as db:
         assert db.scalar(select(LostItemReport)).images[0].image_embedding_status.value == "done"
         assert db.scalar(select(FoundItemReport)) is None
+
+
+def test_color_families_brand_and_contradiction():
+    from app.services import attributes as a
+
+    assert a.color_similarity("Black", "black") == 1.0
+    assert a.color_similarity("Navy", "Blue") == 0.7  # same family, not identical
+    assert a.color_similarity("Black", "Red") == 0.0
+    assert a.color_similarity("", "Red") == 0.5  # unknown is neither match nor contradiction
+    assert a.brand_similarity("Unknown", "Dell") is None and a.brand_similarity("Dell", "Dell") == 1.0 and a.brand_similarity("Dell", "HP") == 0.0
+    res = a.compare(R(color="Black", brand="Dell"), R(color="Red", brand="HP"), "Electronics", "Electronics")
+    assert res.contradiction and res.score <= 0.25  # contradicting color AND brand can never look strong
+    assert not a.compare(R(color="Black"), R(color="Red"), "Wallets", "Wallets").contradiction  # color alone is not a contradiction
+    assert a.compatible_categories("Wallets") >= {"Bags", "Accessories"}
+    assert "Keys" not in a.compatible_categories("Books")
+
+
+def test_perceptual_hash_detects_duplicates_not_different_images():
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from app.services.storage import dhash, hamming
+
+    def pic(shift):
+        im = Image.new("RGB", (64, 64), "white")
+        ImageDraw.Draw(im).rectangle((8 + shift, 8, 40 + shift, 56), fill="black")
+        b = io.BytesIO()
+        im.save(b, "PNG")
+        return b.getvalue()
+
+    a, a_again, other = dhash(pic(0)), dhash(pic(0)), dhash(pic(14))
+    assert hamming(a, a_again) == 0 and hamming(a, other) > 3

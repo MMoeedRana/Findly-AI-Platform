@@ -12,7 +12,8 @@ from app.deps import get_current_user
 from app.models import Claim, ClaimStatus, FoundItemReport, LostItemReport, Match, MatchStatus, User
 from app.schemas import Kind, MatchOut, Page
 from app.services.matching import level_for
-from app.services.reports import get_owned, run_processing, to_out
+from app.services.reports import get_owned, to_out
+from app.services.jobs import enqueue
 
 router = APIRouter(prefix="/matches", tags=["matching"])
 VISIBLE = (MatchStatus.suggested, MatchStatus.valid, MatchStatus.claimed)
@@ -65,5 +66,5 @@ def read_match(match_id: uuid.UUID, user: User = Depends(get_current_user), db: 
 def reprocess(kind: Kind, report_id: uuid.UUID, tasks: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Retry embedding and matching, for example after a model failed to load."""
     report = get_owned(db, kind, report_id, user)
-    tasks.add_task(run_processing, kind, report.id)
+    enqueue(kind, report.id, tasks)
     return {"message": "Processing restarted", "report_id": report.id}

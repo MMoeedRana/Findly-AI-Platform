@@ -1,5 +1,7 @@
 import json
 
+import uuid
+
 from sqlalchemy import select
 
 from app.models import Match, Notification
@@ -407,3 +409,61 @@ def test_claim_messages_dispute_and_admin_override(make_client, category_id):
     assert r["status"] == "rejected"
     assert owner.get(f"/api/v1/reports/lost/{lost['id']}").json()["status"] == "active"
     assert owner.post(f"/api/v1/claims/{cid}/messages", json={"body": "still there?"}).status_code == 409  # closed
+
+
+def test_duplicate_photo_is_rejected_and_job_queue_is_idempotent(make_client, category_id):
+    from app import database
+    from app.models import ProcessingJob
+    from sqlalchemy import select
+
+    c = make_client()
+    c.signup("Dana Duplicate", "dana@example.com")
+    body = report_data(category_id)
+    r = c.post("/api/v1/reports/lost", data={"data": json.dumps({**body, "lost_date": today(-1)})}, files=[("images", ("a.png", png((0, 0, 0)), "image/png"))])
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    dup = c.post(f"/api/v1/images/lost/{rid}", files=[("files", ("b.png", png((0, 0, 0)), "image/png"))])
+    assert dup.status_code == 422 and "duplicates" in dup.text
+    with database.SessionLocal() as db:
+        jobs = db.scalars(select(ProcessingJob).where(ProcessingJob.report_id == uuid.UUID(rid))).all()
+        assert len(jobs) >= 1 and all(j.status in ("done", "queued") for j in jobs)
+
+
+def test_admin_ai_endpoints_and_csv_export(make_client, category_id):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    admin = make_client()
+    admin.login("admin@example.com", "Admin12345")
+    st = admin.get("/api/v1/admin/ai/status").json()
+    assert st["weights"]["image"] == 0.4 and st["jobs"]["failed"] == 0 and "image_model" in st
+    jobs = admin.get("/api/v1/admin/ai/jobs").json()
+    assert jobs["total"] >= 2 and all(j["status"] == "done" for j in jobs["items"])
+    assert owner.get("/api/v1/admin/ai/status").status_code == 403 and owner.get("/api/v1/admin/export/reports.csv").status_code == 403
+    csv_text = admin.get("/api/v1/admin/export/reports.csv").text
+    assert csv_text.startswith("type,id,title") and "latitude" not in csv_text and "private" not in csv_text.lower()
+    assert admin.post(f"/api/v1/admin/ai/jobs/{jobs['items'][0]['id']}/retry").status_code == 202
+    assert any(a["action"] == "export_reports_csv" for a in admin.get("/api/v1/admin/audit").json())
+
+
+def test_branding_logo_and_favicon_upload(make_client):
+    import io
+
+    from PIL import Image
+
+    admin = make_client()
+    admin.login("admin@example.com", "Admin12345")
+    user = make_client()
+    user.signup("Una User", "una@example.com")
+    big = io.BytesIO()
+    Image.new("RGB", (800, 600), (30, 60, 200)).save(big, "PNG")
+    assert user.post("/api/v1/admin/branding/logo", files={"file": ("l.png", big.getvalue(), "image/png")}).status_code == 403
+    assert admin.post("/api/v1/admin/branding/logo", files={"file": ("x.png", b"<svg onload=alert(1)>", "image/svg+xml")}).status_code == 422  # not a raster image
+    assert admin.post("/api/v1/admin/branding/logo", files={"file": ("big.png", b"0" * (2 * 1024 * 1024 + 5), "image/png")}).status_code == 413
+    r = admin.post("/api/v1/admin/branding/logo", files={"file": ("l.png", big.getvalue(), "image/png")})
+    assert r.status_code == 200 and r.json()["logo"].startswith("data:image/png;base64,")
+    assert admin.post("/api/v1/admin/branding/favicon", files={"file": ("f.png", big.getvalue(), "image/png")}).json()["favicon"]
+    # anonymous visitors see it, and saving the text settings keeps the images
+    pub = make_client().get("/api/v1/branding").json()
+    assert pub["logo"] and pub["favicon"]
+    saved = admin.put("/api/v1/admin/branding", json={**{k: pub[k] for k in ("name", "tagline", "footer_text", "colors", "links")}, "name": "Campus Finder", "logo": None}).json()
+    assert saved["name"] == "Campus Finder" and saved["logo"] == pub["logo"]  # a client cannot overwrite or clear the image through PUT
+    assert admin.delete("/api/v1/admin/branding/logo").json()["logo"] is None

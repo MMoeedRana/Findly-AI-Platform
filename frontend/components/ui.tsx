@@ -75,7 +75,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 
 /* ---------- Surfaces ---------- */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-2xl border border-border bg-card shadow-sm", className)} {...props} />;
+  return <div className={cn("rounded-2xl border border-border bg-card shadow-soft", className)} {...props} />;
 }
 
 export function Skeleton({ className }: { className?: string }) {

@@ -183,3 +183,22 @@ def get_storage() -> Storage:
 
 def new_storage_key(ext: str) -> str:
     return f"{uuid.uuid4().hex}.{ext}"
+
+
+def dhash(data: bytes) -> str:
+    """64-bit difference hash (16 hex chars). Similar-looking images give hashes with a small Hamming distance."""
+    import io  # noqa: PLC0415
+
+    from PIL import Image  # noqa: PLC0415
+
+    with Image.open(io.BytesIO(data)) as img:
+        px = list(img.convert("L").resize((9, 8), Image.Resampling.LANCZOS).getdata())
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            bits = (bits << 1) | (px[row * 9 + col] > px[row * 9 + col + 1])
+    return f"{bits:016x}"
+
+
+def hamming(a: str, b: str) -> int:
+    return bin(int(a, 16) ^ int(b, 16)).count("1")

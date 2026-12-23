@@ -1,18 +1,13 @@
 """Shared report helpers: model lookup, privacy-aware serialization and background processing."""
 
-import logging
 import uuid
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import database
 from app.models import FoundItemReport, LostItemReport, ReportStatus, User, UserRole
 from app.schemas import ImageOut, ReportOut
-from app.services import embeddings
-from app.services.matching import process_report
 
-log = logging.getLogger("findly.processing")
 PUBLIC_STATUSES = (ReportStatus.active, ReportStatus.matched, ReportStatus.claimed, ReportStatus.resolved)
 EDITABLE = (ReportStatus.active, ReportStatus.pending_review, ReportStatus.matched)
 
@@ -59,20 +54,3 @@ def to_out(report, kind: str, viewer: User | None = None) -> ReportOut:
         private_details=(report.additional_details if kind == "lost" else report.private_verification_details) if privileged else None,
         owner_name=report.owner.full_name if privileged else None,
     )
-
-
-def run_processing(kind: str, report_id: uuid.UUID) -> None:
-    """Background task: embeddings, matching and notifications. Failures are recorded on the report, never hidden."""
-    db = database.SessionLocal()
-    try:
-        process_report(db, kind, report_id, embeddings.get_embedder())
-    except Exception as exc:
-        log.exception("Processing failed for %s report", kind)
-        db.rollback()
-        report = db.get(model_for(kind), report_id)
-        if report:
-            report.processing_status = "failed"
-            report.processing_error = f"Processing error: {type(exc).__name__}"
-            db.commit()
-    finally:
-        db.close()

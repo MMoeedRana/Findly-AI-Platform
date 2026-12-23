@@ -24,6 +24,9 @@ export default function AdminOverview() {
         <StatCard label="Potential matches" value={v(t?.matches)} icon={Sparkles} tone="blue" />
         <StatCard label="Pending claims" value={v(t?.pending_claims)} icon={FileSearch} tone="amber" />
         <StatCard label="Resolved reports" value={v(t?.resolved_reports)} icon={Clock} tone="teal" />
+        <StatCard label="Approved claims" value={v(t?.approved_claims)} icon={FileSearch} tone="blue" hint="Human-approved, not yet returned" />
+        <StatCard label="Confirmed returns" value={v(t?.completed_claims)} icon={PackageCheck} tone="teal" hint="Finder and claimant both confirmed" />
+        <StatCard label="Failed AI jobs" value={v(t?.failed_jobs)} icon={Sparkles} tone="amber" hint="See AI processing" />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">

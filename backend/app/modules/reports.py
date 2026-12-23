@@ -16,7 +16,8 @@ from app.models import Claim, EmbeddingStatus, FoundItemReport, ItemCategory, Lo
 from app.modules.images import delete_files, save_images
 from app.schemas import (CloseRequest, FoundReportCreate, FoundReportUpdate, Kind, LostReportCreate, LostReportUpdate, Page, ReportOut)
 from app.services.records import audit
-from app.services.reports import EDITABLE, PUBLIC_STATUSES, can_view, get_owned, get_report, model_for, run_processing, to_out
+from app.services.reports import EDITABLE, PUBLIC_STATUSES, can_view, get_owned, get_report, model_for, to_out
+from app.services.jobs import enqueue
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 stats_router = APIRouter(tags=["reports"])
@@ -109,7 +110,7 @@ async def _create(kind: str, data: str, images: list[UploadFile], tasks: Backgro
     audit(db, user.id, f"{kind}_report_created", f"{kind}_report", report.id)
     db.commit()
     if report.status == ReportStatus.active:
-        tasks.add_task(run_processing, kind, report.id)
+        enqueue(kind, report.id, tasks)
     db.refresh(report)
     return to_out(report, kind, user)
 
@@ -155,7 +156,7 @@ def update(kind: Kind, report_id: uuid.UUID, body: dict, tasks: BackgroundTasks,
     report.processing_status = EmbeddingStatus.pending
     audit(db, user.id, f"{kind}_report_updated", f"{kind}_report", report.id)
     db.commit()
-    tasks.add_task(run_processing, kind, report.id)
+    enqueue(kind, report.id, tasks)
     db.refresh(report)
     return to_out(report, kind, user)
 

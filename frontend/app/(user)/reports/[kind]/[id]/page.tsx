@@ -24,7 +24,7 @@ export default function ReportDetailsPage({ params }: { params: Promise<{ kind: 
   const r = report.data!;
   const attrs = [["Category", r.category], ["Color", r.color], ["Brand", r.brand ?? "Not provided"], ["Distinguishing features", r.features || "Not provided"]];
   const editable = r.isOwner && ["active", "matched", "pending_review"].includes(r.status);
-  const failed = r.processingStatus === "failed";
+  const failed = r.processingStatus === "failed" || r.processingStatus === "partial";
 
   return (
     <>
@@ -38,7 +38,8 @@ export default function ReportDetailsPage({ params }: { params: Promise<{ kind: 
       {r.isOwner && r.processingStatus && r.processingStatus !== "done" && (
         <div className="mb-5">
           <Notice tone={failed ? "warn" : "info"}>
-            <p className="font-semibold">AI processing: {r.processingStatus}</p>
+            <p className="font-semibold">AI processing: {({ pending: "Queued", processing: "Processing", partial: "Partially completed", failed: "Failed" } as Record<string, string>)[r.processingStatus] ?? r.processingStatus}</p>
+            {r.processingStatus === "partial" && <p className="mt-1">Matching ran, but some similarity signals (for example image similarity) are unavailable and are shown as such.</p>}
             {r.processingError && <p className="mt-1">{r.processingError}</p>}
             {failed && <Button size="sm" variant="outline" className="mt-2" disabled={retry.isPending} onClick={() => retry.mutate()}><RefreshCw className="h-4 w-4" />Retry processing</Button>}
           </Notice>

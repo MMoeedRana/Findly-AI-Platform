@@ -6,7 +6,11 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
+import csv
+import io
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -14,14 +18,16 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.deps import require_admin
-from app.models import (AccountStatus, AuditLog, Claim, ClaimStatus, FoundItemReport, ItemCategory, LostItemReport, Match, MatchStatus, ReportStatus,
+from app.models import (AccountStatus, AuditLog, ProcessingJob, Claim, ClaimStatus, FoundItemReport, ItemCategory, LostItemReport, Match, MatchStatus, ReportStatus,
                         User, UserRole)
 from app.modules.claims import apply_review, claim_out
 from app.modules.matching import match_out
 from app.schemas import AdminUserOut, ClaimOut, ClaimReview, Kind, MatchOut, Page, ReportOut
 from app.services.emailer import email_configured
 from app.services.records import audit
-from app.services.reports import get_report, model_for, run_processing, to_out
+from app.services.reports import get_report, model_for, to_out
+from app.services import embeddings
+from app.services.jobs import enqueue, retry as retry_job
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
@@ -138,10 +144,65 @@ def retry_match(match_id: uuid.UUID, tasks: BackgroundTasks, admin: User = Depen
     m = db.get(Match, match_id)
     if not m:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Match not found")
-    tasks.add_task(run_processing, "lost", m.lost_report_id)
+    enqueue("lost", m.lost_report_id, tasks)
     audit(db, admin.id, "matching_retry", "match", m.id)
     db.commit()
     return {"message": "Matching restarted for the lost report"}
+
+
+# ---------- AI processing ----------
+@router.get("/ai/status")
+def ai_status(db: Session = Depends(get_db)):
+    """Model configuration and queue health. Reports what is configured, not whether a model has been downloaded."""
+    s = get_settings()
+    counts = dict(db.execute(select(ProcessingJob.status, func.count(ProcessingJob.id)).group_by(ProcessingJob.status)).all())
+    return {"ai_enabled": s.ai_enabled, "image_model": embeddings.get_embedder().image_model_id, "text_model": embeddings.get_embedder().text_model_id, "worker_mode": s.worker_mode,
+            "jobs": {k: counts.get(k, 0) for k in ("queued", "running", "done", "failed")},
+            "weights": {"image": s.weight_image, "text": s.weight_text, "attributes": s.weight_attributes, "context": s.weight_context},
+            "thresholds": {"strong": s.threshold_strong, "potential": s.threshold_potential, "store": s.threshold_store}, "max_candidates": s.max_candidates, "max_date_gap_days": s.max_date_gap_days}
+
+
+@router.get("/ai/jobs")
+def ai_jobs(job_status: Literal["queued", "running", "done", "failed"] | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    stmt = select(ProcessingJob)
+    if job_status:
+        stmt = stmt.where(ProcessingJob.status == job_status)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(ProcessingJob.created_at.desc()).limit(page_size).offset((page - 1) * page_size)).all()
+    return {"items": [{"id": j.id, "kind": j.kind, "report_id": j.report_id, "status": j.status, "attempts": j.attempts, "max_attempts": j.max_attempts, "last_error": j.last_error,
+                       "created_at": j.created_at, "finished_at": j.finished_at} for j in rows], "total": total, "page": page, "pages": max(1, math.ceil(total / page_size))}
+
+
+@router.post("/ai/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+def retry_ai_job(job_id: uuid.UUID, tasks: BackgroundTasks, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from app.services.jobs import run_job  # noqa: PLC0415
+
+    job = db.get(ProcessingJob, job_id)
+    if not job or job.status not in ("failed", "done"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND if not job else status.HTTP_409_CONFLICT, "Job not found" if not job else "Only finished jobs can be retried")
+    retry_job(db, job)
+    audit(db, admin.id, "ai_job_retry", "processing_job", job.id)
+    db.commit()
+    if get_settings().worker_mode == "inline":
+        tasks.add_task(run_job, job.id)
+    return {"message": "Job queued again"}
+
+
+# ---------- export ----------
+@router.get("/export/reports.csv")
+def export_reports(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """CSV of reports for analysis. Only public-level fields: no coordinates, no private verification details, no emails."""
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["type", "id", "title", "category", "color", "brand", "status", "date", "approximate_location", "created_at", "processing_status", "is_demo"])
+    for kind, model in (("lost", LostItemReport), ("found", FoundItemReport)):
+        for r in db.scalars(select(model).order_by(model.created_at.desc()).limit(10000)):
+            safe = lambda v: ("'" + v) if isinstance(v, str) and v[:1] in "=+-@" else v  # noqa: E731 - blocks spreadsheet formula injection
+            w.writerow([kind, r.id, safe(r.title), r.category.name, safe(r.color), safe(r.brand or ""), r.status.value, r.lost_date if kind == "lost" else r.found_date,
+                        safe(r.approximate_location), r.created_at.isoformat(), r.processing_status.value, r.is_demo])
+    audit(db, admin.id, "export_reports_csv", "report")
+    db.commit()
+    return Response(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="findly-reports.csv"'})
 
 
 # ---------- analytics and audit ----------
@@ -161,7 +222,8 @@ def analytics(db: Session = Depends(get_db)):
     resolved = count(LostItemReport, LostItemReport.status == ReportStatus.resolved) + count(FoundItemReport, FoundItemReport.status == ReportStatus.resolved)
     return {
         "totals": {"users": count(User), "lost_reports": lost, "found_reports": found, "matches": count(Match), "pending_claims": count(Claim, Claim.status == ClaimStatus.pending),
-                   "resolved_reports": resolved},
+                   "resolved_reports": resolved, "failed_jobs": count(ProcessingJob, ProcessingJob.status == "failed"),
+                   "completed_claims": count(Claim, Claim.status == ClaimStatus.completed), "approved_claims": count(Claim, Claim.status.in_((ClaimStatus.approved, ClaimStatus.handover_pending, ClaimStatus.completed)))},
         "reports_over_time": [{"month": k, **v} for k, v in sorted(months.items())],
         "category_distribution": [{"category": k, "count": v} for k, v in cats.most_common()],
         "match_status_counts": {s.value: count(Match, Match.match_status == s) for s in MatchStatus},

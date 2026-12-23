@@ -43,6 +43,7 @@ class EmbeddingStatus(str, enum.Enum):
     pending = "pending"
     processing = "processing"
     done = "done"
+    partial = "partial"  # matching ran but at least one model step failed
     failed = "failed"
 
 
@@ -168,6 +169,7 @@ class ItemImage(Base):
     storage_key: Mapped[str] = mapped_column(String(255))
     image_mime_type: Mapped[str] = mapped_column(String(50))
     image_size: Mapped[int] = mapped_column(Integer)
+    phash: Mapped[str | None] = mapped_column(String(16), index=True)  # perceptual hash, for duplicate detection only
     embedding: Mapped[list | None] = mapped_column(JSON)  # normalized vector; pgvector is a future optimization
     embedding_model: Mapped[str | None] = mapped_column(String(120))
     image_embedding_status: Mapped[EmbeddingStatus] = mapped_column(_enum(EmbeddingStatus, "embedding_status"), default=EmbeddingStatus.pending)
@@ -267,3 +269,19 @@ class PlatformSetting(Base):
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProcessingJob(Base):
+    """Database-backed queue for AI processing. A separate worker (or the API in inline mode) claims queued rows."""
+    __tablename__ = "processing_jobs"
+    __table_args__ = (Index("ix_processing_jobs_queue", "status", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(8))  # lost | found
+    report_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued | running | done | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    last_error: Mapped[str | None] = mapped_column(String(255))  # short reason, never a stack trace
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -12,8 +12,9 @@ from app.database import get_db
 from app.deps import get_current_user, get_optional_user
 from app.models import EmbeddingStatus, ItemImage, ReportType, User
 from app.schemas import ImageOut, Kind
-from app.services.reports import EDITABLE, can_view, get_owned, run_processing
-from app.services.storage import ImageRejected, StorageError, StorageNotConfigured, get_storage, new_storage_key, validate_image
+from app.services.reports import EDITABLE, can_view, get_owned
+from app.services.jobs import enqueue
+from app.services.storage import ImageRejected, dhash, hamming, StorageError, StorageNotConfigured, get_storage, new_storage_key, validate_image
 
 router = APIRouter(prefix="/images", tags=["images"])
 
@@ -30,14 +31,23 @@ async def save_images(db: Session, report, kind: str, files: list[UploadFile]) -
             checked.append((data, validate_image(data)))
         except ImageRejected as exc:
             raise HTTPException(422, str(exc)) from None
+    # Duplicate detection by perceptual hash: the same photo twice in one report adds no information. This says nothing about ownership.
+    seen = [i.phash for i in report.images if i.phash]
+    hashes = []
+    for data, _ in checked:
+        h = dhash(data)
+        if any(hamming(h, o) <= 3 for o in seen):
+            raise HTTPException(422, "One of these photos duplicates a photo already in this report")
+        seen.append(h)
+        hashes.append(h)
     saved = []
     try:
         storage = get_storage()
-        for data, info in checked:
+        for (data, info), h in zip(checked, hashes):
             key = new_storage_key(info.ext)
             storage.save(key, data)
             img = ItemImage(report_type=ReportType(kind), image_url="", storage_key=key, image_mime_type=info.mime, image_size=info.size,
-                            image_embedding_status=EmbeddingStatus.pending, **{f"{kind}_report_id": report.id})
+                            image_embedding_status=EmbeddingStatus.pending, phash=h, **{f"{kind}_report_id": report.id})
             db.add(img)
             db.flush()
             img.image_url = f"/api/v1/images/{img.id}/file"
@@ -67,7 +77,7 @@ async def upload(kind: Kind, report_id: uuid.UUID, files: list[UploadFile], task
         raise HTTPException(status.HTTP_409_CONFLICT, "This report can no longer be edited")
     saved = await save_images(db, report, kind, files)
     db.commit()
-    tasks.add_task(run_processing, kind, report.id)
+    enqueue(kind, report.id, tasks)
     return [ImageOut(id=i.id, url=i.image_url) for i in saved]
 
 
@@ -81,7 +91,7 @@ def delete_image(image_id: uuid.UUID, tasks: BackgroundTasks, user: User = Depen
     delete_files([img.storage_key])
     db.delete(img)
     db.commit()
-    tasks.add_task(run_processing, kind, report.id)
+    enqueue(kind, report.id, tasks)
 
 
 @router.get("/{image_id}/file")
