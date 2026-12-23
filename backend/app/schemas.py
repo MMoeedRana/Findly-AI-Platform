@@ -241,6 +241,7 @@ class ClaimOut(BaseModel):
     can_confirm_receipt: bool = False
     can_dispute: bool = False
     unread_messages: int = 0
+    messages_blocked: bool = False
     role: Literal["claimant", "finder", "admin"] = "claimant"
 
 

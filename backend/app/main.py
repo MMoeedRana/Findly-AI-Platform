@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
-from app.modules import admin, auth, branding, claims, images, matching, notifications, reports, users
+from app.modules import admin, auth, branding, claims, images, matching, notifications, reports, saved_searches, users
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 settings = get_settings()
@@ -40,7 +40,7 @@ async def unhandled_error(_: Request, exc: Exception):
 
 
 api_v1 = APIRouter(prefix="/api/v1")
-for module in (auth, users, reports, images, matching, claims, notifications, admin, branding):
+for module in (auth, users, reports, images, matching, claims, notifications, admin, branding, saved_searches):
     api_v1.include_router(module.router)
 api_v1.include_router(reports.stats_router)
 app.include_router(api_v1)

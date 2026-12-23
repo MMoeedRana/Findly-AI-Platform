@@ -2,12 +2,36 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
+import { authService } from "@/lib/api";
 import { Bell, FileSearch, PackageCheck, PackageSearch, Sparkles } from "lucide-react";
 import { Button, Card, Skeleton } from "@/components/ui";
 import { ErrorState, ItemCard, ListSkeleton, MatchLevelBadge, PageHeader, StatCard } from "@/components/shared";
 import { useMe } from "@/components/auth";
 import { claimService, matchService, notificationService, reportService } from "@/lib/api";
 import { timeAgo } from "@/lib/utils";
+
+function Welcome() {
+  const qc = useQueryClient();
+  const [hidden, setHidden] = useState(false);
+  const dismiss = useMutation({ mutationFn: () => authService.updateProfile({ preferences: { onboarded: true } }), onSuccess: (u) => qc.setQueryData(["me"], u) });
+  if (hidden) return null;
+  const steps = [["Report", "Lost something? Report it. Found something? Report that. Photos help the AI a lot.", "/report/lost"], ["Review matches", "Suggestions appear on the Matches page with a score and the reasons.", "/matches"], ["Claim safely", "Send private proof. The finder checks it and you both confirm the handover.", "/claims"]] as const;
+  return (
+    <Card className="relative mb-6 overflow-hidden bg-navy-900 p-6 text-white">
+      <button type="button" aria-label="Dismiss welcome" className="absolute right-3 top-3 cursor-pointer rounded-lg p-1.5 text-slate-300 hover:bg-white/10" onClick={() => { setHidden(true); dismiss.mutate(); }}><X className="h-4 w-4" /></button>
+      <h2 className="text-lg font-bold">Welcome! Here is how it works</h2>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {steps.map(([t, d, href], i) => (
+          <Link key={t} href={href} className="rounded-xl bg-white/10 p-4 transition-colors hover:bg-white/15"><p className="text-xs font-bold text-teal-300">STEP {i + 1}</p><p className="mt-1 font-semibold">{t}</p><p className="mt-1 text-sm text-slate-300">{d}</p></Link>
+        ))}
+      </div>
+      <p className="mt-4 text-xs text-slate-400">Scores are similarity suggestions, never proof of ownership. You can change alerts in Settings.</p>
+    </Card>
+  );
+}
 
 export default function DashboardPage() {
   const { data: me } = useMe();
@@ -29,6 +53,7 @@ export default function DashboardPage() {
         description="Here is an overview of your reports and activity."
         actions={<><Button asChild variant="outline"><Link href="/report/found">Report found</Link></Button><Button asChild><Link href="/report/lost">Report lost</Link></Button></>}
       />
+      {me && !me.preferences?.onboarded && <Welcome />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Lost reports" value={num(lost, lost.data?.total)} icon={PackageSearch} />
         <StatCard label="Found reports" value={num(found, found.data?.total)} icon={PackageCheck} tone="teal" />

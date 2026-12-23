@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Circle, Lock, MessageSquare, PackageCheck, Send, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Circle, Flag, Lock, MessageSquare, PackageCheck, Send, ShieldCheck } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Tabs, Textarea } from "@/components/ui";
 import { ClaimBadge, ErrorState, ListSkeleton, Notice, PageHeader } from "@/components/shared";
 import { Stagger, StaggerItem } from "@/components/motion";
@@ -39,18 +39,27 @@ function Messages({ claim }: { claim: Claim }) {
   const [text, setText] = useState("");
   const q = useQuery({ queryKey: ["claim-messages", claim.id], queryFn: () => claimService.messages(claim.id), refetchInterval: 20_000 });
   const send = useMutation({ mutationFn: () => claimService.send(claim.id, text), onSuccess: () => { setText(""); qc.invalidateQueries({ queryKey: ["claim-messages", claim.id] }); } });
-  const closed = claim.status === "rejected" || claim.status === "completed";
+  const flag = useMutation({ mutationFn: (v: { id: string; note: string }) => claimService.reportMessage(claim.id, v.id, v.note) });
+  const block = useMutation({ mutationFn: () => claimService.blockMessages(claim.id), onSuccess: () => qc.invalidateQueries({ queryKey: ["claims"] }) });
+  const closed = claim.status === "rejected" || claim.status === "completed" || (claim.messagesBlocked && claim.role !== "admin");
   return (
     <div className="space-y-3">
+      {flag.isSuccess && <p role="status" className="rounded-lg bg-teal-50 p-2 text-xs font-medium text-teal-800">Reported. An administrator will review the message.</p>}
+      {(flag.isError || block.isError) && <p role="alert" className="text-xs font-medium text-red-600">{((flag.error ?? block.error) as Error).message}</p>}
+      {claim.messagesBlocked && <p className="rounded-lg bg-amber-50 p-2 text-xs font-medium text-amber-900">Messaging was stopped on this claim.</p>}
       <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl bg-slate-50 p-3" role="log" aria-label="Claim messages">
         {q.isLoading ? <p className="text-sm text-muted">Loading…</p> : q.data?.length ? q.data.map((m) => (
           <div key={m.id} className={cn("max-w-[85%] rounded-2xl px-3.5 py-2 text-sm", m.mine ? "ml-auto bg-navy-900 text-white" : "bg-white text-foreground shadow-sm")}>
             <p className={cn("text-[11px] font-semibold", m.mine ? "text-teal-300" : "text-indigo-brand")}>{m.mine ? "You" : m.sender}</p>
             <p className="whitespace-pre-line">{m.body}</p>
-            <p className={cn("mt-1 text-[10px]", m.mine ? "text-slate-300" : "text-muted")}>{formatDate(m.at)}{m.mine && m.read ? " · read" : ""}</p>
+            <p className={cn("mt-1 flex items-center gap-2 text-[10px]", m.mine ? "text-slate-300" : "text-muted")}>{formatDate(m.at)}{m.mine && m.read ? " · read" : ""}
+              {!m.mine && m.role !== "admin" && <button type="button" className="inline-flex cursor-pointer items-center gap-0.5 font-semibold text-red-600 hover:underline" onClick={() => { const note = window.prompt("Why are you reporting this message?"); if (note && note.trim().length >= 5) flag.mutate({ id: m.id, note: note.trim() }); }}><Flag className="h-3 w-3" />Report</button>}</p>
           </div>
         )) : <p className="text-sm text-muted">No messages yet. Use this to arrange a safe handover. Do not share phone numbers or addresses here.</p>}
       </div>
+      {!closed && claim.role !== "admin" && (
+        <button type="button" className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-slate-600 hover:text-red-600" onClick={() => { if (window.confirm("Stop all further messages on this claim? You can still complete the handover.")) block.mutate(); }}><Ban className="h-3.5 w-3.5" />Stop messages</button>
+      )}
       {!closed && (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send.mutate(); }}>
           <Textarea className="min-h-11 flex-1" rows={1} maxLength={1000} placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" />

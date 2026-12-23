@@ -467,3 +467,45 @@ def test_branding_logo_and_favicon_upload(make_client):
     saved = admin.put("/api/v1/admin/branding", json={**{k: pub[k] for k in ("name", "tagline", "footer_text", "colors", "links")}, "name": "Campus Finder", "logo": None}).json()
     assert saved["name"] == "Campus Finder" and saved["logo"] == pub["logo"]  # a client cannot overwrite or clear the image through PUT
     assert admin.delete("/api/v1/admin/branding/logo").json()["logo"] is None
+
+
+def test_saved_search_notifies_once_and_respects_preferences(make_client, category_id):
+    watcher, poster = make_client(), make_client()
+    watcher.signup("Wanda Watcher", "wanda@example.com")
+    poster.signup("Paul Poster", "paul@example.com")
+    r = watcher.post("/api/v1/saved-searches", json={"name": "Black wallet", "kind": "found", "q": "wallet", "color": "Black"})
+    assert r.status_code == 201
+    assert watcher.post("/api/v1/saved-searches", json={"name": "bad", "kind": "other"}).status_code == 422
+    poster.post("/api/v1/reports/found", data={"data": json.dumps({**report_data(category_id), "found_date": today(-1)})})
+    poster.post("/api/v1/reports/found", data={"data": json.dumps({**report_data(category_id, title="Red umbrella", color="Red", description="Red umbrella left in hall"), "found_date": today(-1)})})
+    notes = watcher.get("/api/v1/notifications").json()["items"]
+    assert [n["notification_type"] for n in notes].count("saved_search_match") == 1  # only the matching report
+    assert poster.get("/api/v1/saved-searches").json() == [] and watcher.delete(f"/api/v1/saved-searches/{r.json()['id']}").status_code == 204
+    # a user who turned saved-search alerts off gets nothing
+    watcher.post("/api/v1/saved-searches", json={"name": "again", "kind": "found", "q": "wallet"})
+    watcher.patch("/api/v1/users/me", json={"preferences": {"saved": False}})
+    poster.post("/api/v1/reports/found", data={"data": json.dumps({**report_data(category_id), "found_date": today(-1)})})
+    assert [n["notification_type"] for n in watcher.get("/api/v1/notifications").json()["items"]].count("saved_search_match") == 1
+
+
+def test_message_abuse_report_block_thumbnail_and_exports(make_client, category_id):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    mid = owner.get("/api/v1/matches").json()["items"][0]["id"]
+    cid = owner.post("/api/v1/claims", json={"match_id": mid, "message": "This is my wallet, I lost it", "private_verification_details": "card"}).json()["id"]
+    msg = owner.post(f"/api/v1/claims/{cid}/messages", json={"body": "give it to me now"}).json()
+    assert owner.post(f"/api/v1/claims/{cid}/messages/{msg['id']}/report", json={"note": "abusive tone"}).status_code == 404  # cannot report your own message
+    assert finder.post(f"/api/v1/claims/{cid}/messages/{msg['id']}/report", json={"note": "abusive tone"}).status_code == 202
+    assert finder.post(f"/api/v1/claims/{cid}/block-messages").json()["messages_blocked"] is True
+    assert owner.post(f"/api/v1/claims/{cid}/messages", json={"body": "hello?"}).status_code == 409
+    admin = make_client()
+    admin.login("admin@example.com", "Admin12345")
+    assert admin.post(f"/api/v1/claims/{cid}/messages", json={"body": "An admin is looking at this."}).status_code == 201
+    an = admin.get("/api/v1/admin/analytics").json()
+    assert an["claims"]["total"] == 1 and an["matches"]["suggested"] >= 1 and an["claims"]["confirmed_returns"] == 0 and "color_distribution" in an
+    for name in ("claims", "matches"):
+        r = admin.get(f"/api/v1/admin/export/{name}.csv")
+        assert r.status_code == 200 and "private" not in r.text.lower() and owner.get(f"/api/v1/admin/export/{name}.csv").status_code == 403
+    img = owner.get(f"/api/v1/reports/lost/{lost['id']}").json()["images"]
+    if img:
+        t = owner.get(img[0]["url"] + "?w=128")
+        assert t.status_code == 200 and t.headers["content-type"] == "image/jpeg"

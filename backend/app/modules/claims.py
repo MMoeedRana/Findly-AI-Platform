@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import AccountStatus, Claim, ClaimEvent, ClaimMessage, ClaimStatus, FoundItemReport, Match, MatchStatus, NotificationType, ReportStatus, User, UserRole
+from app.models import AccountStatus, Claim, ClaimEvent, ClaimMessage, MessageReport, ClaimStatus, FoundItemReport, Match, MatchStatus, NotificationType, ReportStatus, User, UserRole
 from app.schemas import ClaimCreate, ClaimEventOut, ClaimOut, ClaimRespond, ClaimReview, DisputeRequest, MessageCreate, MessageOut, Page
 from app.services.records import audit, notify
 
@@ -63,7 +63,7 @@ def claim_out(claim: Claim, user: User, db: Session | None = None) -> ClaimOut:
                     can_mark_handover=claim.status == ClaimStatus.approved and claim.match.found_report.user_id == user.id,
                     can_confirm_receipt=claim.status == ClaimStatus.handover_pending and mine,
                     can_dispute=claim.status == ClaimStatus.handover_pending and (mine or claim.match.found_report.user_id == user.id) and claim.disputed_at is None,
-                    unread_messages=unread, role=role)
+                    unread_messages=unread, role=role, messages_blocked=claim.messages_blocked_by is not None)
 
 
 def get_claim(db: Session, claim_id: uuid.UUID, user: User) -> Claim:
@@ -249,6 +249,8 @@ def send_message(claim_id: uuid.UUID, body: MessageCreate, user: User = Depends(
     claim = get_claim(db, claim_id, user)
     if claim.status not in ACTIVE:
         raise HTTPException(status.HTTP_409_CONFLICT, "Messages are closed for this claim")
+    if claim.messages_blocked_by and _role(claim, user) != "admin":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Messaging was stopped on this claim. Contact an administrator if this is a problem")
     text = body.body.strip()
     if not text:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Write a message first")
@@ -261,3 +263,30 @@ def send_message(claim_id: uuid.UUID, body: MessageCreate, user: User = Depends(
     db.commit()
     role = _role(claim, user)
     return MessageOut(id=msg.id, mine=True, sender_name="You", sender_role=role, body=msg.body, created_at=msg.created_at, read=False)
+
+
+@router.post("/{claim_id}/messages/{message_id}/report", status_code=status.HTTP_202_ACCEPTED)
+def report_message(claim_id: uuid.UUID, message_id: uuid.UUID, body: DisputeRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Flag a message from the other person as abusive. Administrators are notified; the message stays in the record."""
+    claim = get_claim(db, claim_id, user)
+    msg = db.get(ClaimMessage, message_id)
+    if not msg or msg.claim_id != claim.id or msg.sender_user_id == user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    db.add(MessageReport(message_id=msg.id, reporter_user_id=user.id, reason=body.note.strip()))
+    for admin in db.scalars(select(User).where(User.role == UserRole.admin, User.account_status == AccountStatus.active)):
+        notify(db, admin.id, NotificationType.report_status_changed, "Message reported", "A claim message was reported as abusive.", match_id=claim.match_id)
+    audit(db, user.id, "claim_message_reported", "claim_message", msg.id)
+    db.commit()
+    return {"message": "Reported. An administrator will review it."}
+
+
+@router.post("/{claim_id}/block-messages", response_model=ClaimOut)
+def block_messages(claim_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Either participant can stop further messages on a claim. The claim itself continues, and administrators can still write."""
+    claim = get_claim(db, claim_id, user)
+    if _role(claim, user) == "admin" or claim.messages_blocked_by:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Messaging is already stopped or cannot be stopped by you")
+    claim.messages_blocked_by = user.id
+    audit(db, user.id, "claim_messages_blocked", "claim", claim.id)
+    db.commit()
+    return claim_out(claim, user, db)

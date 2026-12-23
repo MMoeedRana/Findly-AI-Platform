@@ -17,6 +17,7 @@ from app.modules.images import delete_files, save_images
 from app.schemas import (CloseRequest, FoundReportCreate, FoundReportUpdate, Kind, LostReportCreate, LostReportUpdate, Page, ReportOut)
 from app.services.records import audit
 from app.services.reports import EDITABLE, PUBLIC_STATUSES, can_view, get_owned, get_report, model_for, to_out
+from app.modules.saved_searches import notify_saved_searches
 from app.services.jobs import enqueue
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -39,7 +40,7 @@ def _page(db: Session, q, kind: str, viewer: User | None, page: int, size: int) 
     return Page(items=[to_out(r, kind, viewer) for r in rows], total=total, page=page, page_size=size, pages=max(1, math.ceil(total / size)))
 
 
-def _filtered(kind: str, *, q, category_id, color, location, date_from, date_to, status_, sort):
+def _filtered(kind: str, *, q, category_id, color, location, date_from, date_to, status_, sort, exclude_category_id=None, brand=None):
     m = model_for(kind)
     date_col = m.lost_date if kind == "lost" else m.found_date
     stmt = select(m)
@@ -48,6 +49,10 @@ def _filtered(kind: str, *, q, category_id, color, location, date_from, date_to,
         stmt = stmt.where(or_(m.title.ilike(like), m.description.ilike(like), m.brand.ilike(like), m.distinguishing_features.ilike(like)))
     if category_id:
         stmt = stmt.where(m.category_id == category_id)
+    if exclude_category_id:
+        stmt = stmt.where(m.category_id != exclude_category_id)
+    if brand:
+        stmt = stmt.where(m.brand.ilike(f"%{brand.strip()}%"))
     if color:
         stmt = stmt.where(m.color.ilike(color))
     if location:
@@ -69,7 +74,7 @@ def categories(db: Session = Depends(get_db)):
 
 
 @router.get("", response_model=Page[ReportOut])
-def search(kind: Kind = "lost", q: str | None = Query(None, max_length=100), category_id: uuid.UUID | None = None, color: str | None = Query(None, max_length=30),
+def search(kind: Kind = "lost", q: str | None = Query(None, max_length=100), category_id: uuid.UUID | None = None, exclude_category_id: uuid.UUID | None = None, brand: str | None = Query(None, max_length=60), color: str | None = Query(None, max_length=30),
            location: str | None = Query(None, max_length=100), date_from: date | None = None, date_to: date | None = None,
            status_: ReportStatus | None = Query(None, alias="status"), sort: str = Query("newest", pattern="^(newest|oldest|date|title)$"),
            page: int = Query(1, ge=1), page_size: int = Query(12, ge=1, le=50),
@@ -79,7 +84,7 @@ def search(kind: Kind = "lost", q: str | None = Query(None, max_length=100), cat
         raise HTTPException(422, "Invalid status filter")
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "date_from must not be after date_to")
-    stmt = _filtered(kind, q=q, category_id=category_id, color=color, location=location, date_from=date_from, date_to=date_to, status_=status_, sort=sort)
+    stmt = _filtered(kind, q=q, category_id=category_id, color=color, location=location, date_from=date_from, date_to=date_to, status_=status_, sort=sort, exclude_category_id=exclude_category_id, brand=brand)
     stmt = stmt.where(model_for(kind).status.in_(PUBLIC_STATUSES))
     return _page(db, stmt, kind, None, page, page_size)  # viewer=None: search output is always the public view
 
@@ -111,6 +116,7 @@ async def _create(kind: str, data: str, images: list[UploadFile], tasks: Backgro
     db.commit()
     if report.status == ReportStatus.active:
         enqueue(kind, report.id, tasks)
+        notify_saved_searches(db, kind, report.id)
     db.refresh(report)
     return to_out(report, kind, user)
 

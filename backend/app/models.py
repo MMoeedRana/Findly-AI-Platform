@@ -75,6 +75,7 @@ class NotificationType(str, enum.Enum):
     item_resolved = "item_resolved"
     handover_update = "handover_update"
     claim_message = "claim_message"
+    saved_search_match = "saved_search_match"
 
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
@@ -208,8 +209,9 @@ class Claim(TimestampMixin, Base):
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # claimant confirms they received it
     disputed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dispute_note: Mapped[str | None] = mapped_column(Text)
+    messages_blocked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # one participant stopped the conversation
     match: Mapped[Match] = relationship()
-    claimant: Mapped[User] = relationship()
+    claimant: Mapped[User] = relationship(foreign_keys=[claimant_user_id])
     events: Mapped[list["ClaimEvent"]] = relationship(order_by="ClaimEvent.created_at", back_populates="claim", cascade="all, delete-orphan", lazy="selectin")
 
 
@@ -284,4 +286,30 @@ class ProcessingJob(Base):
     last_error: Mapped[str | None] = mapped_column(String(255))  # short reason, never a stack trace
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SavedSearch(Base):
+    """A user's saved filter. When a new report matches it, the user gets one notification (unless they turned this off)."""
+    __tablename__ = "saved_searches"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(8))  # lost | found: the type of report to watch for
+    q: Mapped[str | None] = mapped_column(String(100))
+    category_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("item_categories.id", ondelete="SET NULL"))
+    exclude_category_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("item_categories.id", ondelete="SET NULL"))
+    color: Mapped[str | None] = mapped_column(String(40))
+    location: Mapped[str | None] = mapped_column(String(100))
+    notify: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MessageReport(Base):
+    """A participant reports a claim message as abusive. Administrators review these."""
+    __tablename__ = "message_reports"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("claim_messages.id", ondelete="CASCADE"), index=True)
+    reporter_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -189,6 +189,31 @@ def retry_ai_job(job_id: uuid.UUID, tasks: BackgroundTasks, admin: User = Depend
 
 
 # ---------- export ----------
+def _csv(name: str, header: list[str], rows, admin: User, db: Session, action: str) -> Response:
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(header)
+    w.writerows(rows)
+    audit(db, admin.id, action, "export")
+    db.commit()
+    return Response(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/export/claims.csv")
+def export_claims(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Claim outcomes only. Messages and private verification details are never exported."""
+    rows = [[c.id, c.status.value, c.created_at.isoformat(), c.handed_over_at.isoformat() if c.handed_over_at else "", c.received_at.isoformat() if c.received_at else "", c.disputed_at is not None]
+            for c in db.scalars(select(Claim).order_by(Claim.created_at.desc()).limit(10000))]
+    return _csv("findly-claims.csv", ["id", "status", "created_at", "handed_over_at", "received_at", "disputed"], rows, admin, db, "export_claims_csv")
+
+
+@router.get("/export/matches.csv")
+def export_matches(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = [[m.id, m.match_status.value, m.image_similarity if m.image_similarity is not None else "unavailable", m.text_similarity if m.text_similarity is not None else "unavailable",
+             m.attribute_similarity, m.location_similarity, m.combined_similarity, m.created_at.isoformat()] for m in db.scalars(select(Match).order_by(Match.created_at.desc()).limit(10000))]
+    return _csv("findly-matches.csv", ["id", "status", "image", "text", "attributes", "location", "combined", "created_at"], rows, admin, db, "export_matches_csv")
+
+
 @router.get("/export/reports.csv")
 def export_reports(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """CSV of reports for analysis. Only public-level fields: no coordinates, no private verification details, no emails."""
@@ -206,6 +231,31 @@ def export_reports(admin: User = Depends(require_admin), db: Session = Depends(g
 
 
 # ---------- analytics and audit ----------
+def _colors(db: Session) -> list[tuple[str, int]]:
+    c: Counter[str] = Counter()
+    for model in (LostItemReport, FoundItemReport):
+        for color, n in db.execute(select(model.color, func.count(model.id)).group_by(model.color)):
+            c[color] += n
+    return c.most_common(8)
+
+
+def _match_stats(db: Session) -> dict:
+    """Suggestions (AI similarity) are kept apart from human decisions (claims approved) and confirmed returns."""
+    n = lambda *w: db.scalar(select(func.count(Match.id)).where(*w)) or 0  # noqa: E731
+    s = get_settings()
+    return {"suggested": n(), "strong": n(Match.combined_similarity >= s.threshold_strong), "potential": n(Match.combined_similarity >= s.threshold_potential, Match.combined_similarity < s.threshold_strong),
+            "marked_valid": n(Match.match_status == MatchStatus.valid), "marked_invalid": n(Match.match_status == MatchStatus.invalid)}
+
+
+def _claim_stats(db: Session) -> dict:
+    total = db.scalar(select(func.count(Claim.id))) or 0
+    approved = db.scalar(select(func.count(Claim.id)).where(Claim.status.in_((ClaimStatus.approved, ClaimStatus.handover_pending, ClaimStatus.completed)))) or 0
+    done = db.scalars(select(Claim).where(Claim.status == ClaimStatus.completed)).all()
+    days = [(c.received_at - c.created_at).total_seconds() / 86400 for c in done if c.received_at]
+    return {"total": total, "approved": approved, "confirmed_returns": len(done), "approval_rate": round(approved / total, 3) if total else None,
+            "avg_days_to_return": round(sum(days) / len(days), 2) if days else None}
+
+
 @router.get("/analytics")
 def analytics(db: Session = Depends(get_db)):
     count = lambda model, *w: db.scalar(select(func.count(model.id)).where(*w))  # noqa: E731
@@ -228,6 +278,10 @@ def analytics(db: Session = Depends(get_db)):
         "category_distribution": [{"category": k, "count": v} for k, v in cats.most_common()],
         "match_status_counts": {s.value: count(Match, Match.match_status == s) for s in MatchStatus},
         "resolution_rate": round(resolved / (lost + found), 3) if lost + found else 0.0,
+        "color_distribution": [{"color": c, "count": n} for c, n in _colors(db)],
+        "matches": _match_stats(db),
+        "claims": _claim_stats(db),
+        "ai_jobs": {k: v for k, v in db.execute(select(ProcessingJob.status, func.count(ProcessingJob.id)).group_by(ProcessingJob.status)).all()},
     }
 
 

@@ -14,7 +14,7 @@ from sqlalchemy import delete, or_, select
 
 from app.config import get_settings
 from app.database import SessionLocal
-from app.models import (AuditLog, Claim, FoundItemReport, ItemCategory, ItemImage, LostItemReport, Match, Notification, ReportStatus, ReportType, User, UserRole)
+from app.models import (AuditLog, Claim, SavedSearch, FoundItemReport, ItemCategory, ItemImage, LostItemReport, Match, Notification, ReportStatus, ReportType, User, UserRole)
 from app.security import hash_password
 from app.services import embeddings
 from app.services.matching import process_report
@@ -62,6 +62,7 @@ def reset_demo(db) -> None:
             pass
     mids = [m for m in db.scalars(select(Match.id).where(or_(Match.lost_report_id.in_(ids_l), Match.found_report_id.in_(ids_f))))]
     db.execute(delete(Claim).where(Claim.match_id.in_(mids)))
+    db.execute(delete(SavedSearch).where(SavedSearch.user_id.in_(select(User.id).where(User.is_demo.is_(True)))))
     db.execute(delete(Notification).where(or_(Notification.related_match_id.in_(mids), Notification.user_id.in_(select(User.id).where(User.is_demo.is_(True))))))
     db.execute(delete(Match).where(Match.id.in_(mids)))
     for r in lost + found:
@@ -114,6 +115,7 @@ def seed_demo(db) -> None:
         claims_mod.confirm_receipt(claim.id, owner, db)
     if watch:  # Scenario 2: a claim waiting for the finder's review
         claims_mod.create_claim(claims_mod.ClaimCreate(match_id=watch.id, message="That looks like my Casio watch lost in the sports complex.", private_verification_details="My initials are engraved on the back."), owner, db)
+    db.add(SavedSearch(user_id=users["owner2"].id, name="Black wallet", kind="found", q="wallet", color="Black", notify=True))  # demo of saved-search alerts
     db.commit()
 
 

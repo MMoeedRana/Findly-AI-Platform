@@ -63,6 +63,8 @@ function reportSchema(dateLabel: string, imagesRequired: boolean) {
       .refine((d) => d >= "2020-01-01", "Date is too far in the past"),
     location: z.string().min(3, "Enter an approximate location").max(120),
     extra: z.string().max(500).optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     images: z
       .array(z.custom<File>((f) => f instanceof File))
       .max(MAX_IMAGES, `You can upload up to ${MAX_IMAGES} images`)

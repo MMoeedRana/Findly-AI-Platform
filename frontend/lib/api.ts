@@ -1,6 +1,6 @@
 // Typed service layer for the FastAPI backend. Components never call fetch directly.
 import type {
-  AppNotification, Branding, Category, Claim, ClaimMessage, ClaimStatus, MatchSuggestion, Paged, Report, ReportKind, ReportStatus, UserRecord,
+  AppNotification, Branding, SavedSearch, Category, Claim, ClaimMessage, ClaimStatus, MatchSuggestion, Paged, Report, ReportKind, ReportStatus, UserRecord,
 } from "./types";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
@@ -43,6 +43,8 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
 };
 
 export const imageSrc = (url: string) => `${API_ORIGIN}${url}`;
+/** Resized copy for lists and cards (the server checks privacy first). */
+export const thumbSrc = (url: string, w = 480) => `${API_ORIGIN}${url}?w=${w}`;
 
 /* ---------- mappers ---------- */
 const mapReport = (r: any): Report => ({
@@ -60,7 +62,7 @@ const mapClaim = (c: any): Claim => ({
   id: c.id, matchId: c.match_id, itemTitle: c.item_title, created: c.created_at, status: c.status, message: c.message, details: c.private_verification_details ?? undefined,
   note: c.reviewer_note ?? undefined, claimant: c.claimant_name ?? undefined, canReview: c.can_review,
   role: c.role, timeline: (c.timeline ?? []).map((e: any) => ({ event: e.event, actor: e.actor_role, at: e.created_at })), handedOverAt: c.handed_over_at ?? undefined, receivedAt: c.received_at ?? undefined,
-  disputed: !!c.disputed, disputeNote: c.dispute_note ?? undefined, canMarkHandover: !!c.can_mark_handover, canConfirmReceipt: !!c.can_confirm_receipt, canDispute: !!c.can_dispute, unreadMessages: c.unread_messages ?? 0,
+  messagesBlocked: !!c.messages_blocked, disputed: !!c.disputed, disputeNote: c.dispute_note ?? undefined, canMarkHandover: !!c.can_mark_handover, canConfirmReceipt: !!c.can_confirm_receipt, canDispute: !!c.can_dispute, unreadMessages: c.unread_messages ?? 0,
 });
 const mapUser = (u: any): UserRecord => ({
   id: u.id, name: u.full_name, email: u.email, role: u.role, status: u.account_status, reports: u.report_count ?? 0, joined: u.created_at, phone: u.phone ?? undefined,
@@ -98,20 +100,20 @@ export const authService = {
 };
 
 export interface ReportFilters {
-  kind: ReportKind; q?: string; categoryId?: string; color?: string; location?: string; dateFrom?: string; dateTo?: string; status?: string; sort?: string; page?: number; pageSize?: number;
+  kind: ReportKind; q?: string; categoryId?: string; excludeCategoryId?: string; brand?: string; color?: string; location?: string; dateFrom?: string; dateTo?: string; status?: string; sort?: string; page?: number; pageSize?: number;
 }
 export interface ReportInput {
-  title: string; category: string; description: string; brand?: string; color: string; features?: string; date: string; location: string; extra?: string;
+  title: string; category: string; description: string; brand?: string; color: string; features?: string; date: string; location: string; extra?: string; latitude?: number; longitude?: number;
 }
 const reportBody = (kind: ReportKind, v: ReportInput) => ({
   title: v.title, description: v.description, category_id: v.category, brand: v.brand || null, color: v.color, distinguishing_features: v.features || null,
-  approximate_location: v.location, ...(kind === "lost" ? { lost_date: v.date, additional_details: v.extra || null } : { found_date: v.date, private_verification_details: v.extra || null }),
+  approximate_location: v.location, latitude: v.latitude ?? null, longitude: v.longitude ?? null, ...(kind === "lost" ? { lost_date: v.date, additional_details: v.extra || null } : { found_date: v.date, private_verification_details: v.extra || null }),
 });
 
 export const reportService = {
   categories: () => request<Category[]>("/reports/categories"),
   search: async (f: ReportFilters) =>
-    paged(await request(`/reports${qs({ kind: f.kind, q: f.q, category_id: f.categoryId, color: f.color, location: f.location, date_from: f.dateFrom, date_to: f.dateTo, status: f.status, sort: f.sort, page: f.page, page_size: f.pageSize })}`), mapReport),
+    paged(await request(`/reports${qs({ kind: f.kind, q: f.q, category_id: f.categoryId, exclude_category_id: f.excludeCategoryId, brand: f.brand, color: f.color, location: f.location, date_from: f.dateFrom, date_to: f.dateTo, status: f.status, sort: f.sort, page: f.page, page_size: f.pageSize })}`), mapReport),
   mine: async (f: ReportFilters) => paged(await request(`/reports/mine${qs({ kind: f.kind, q: f.q, category_id: f.categoryId, status: f.status, page: f.page, page_size: f.pageSize })}`), mapReport),
   get: async (kind: ReportKind, id: string) => mapReport(await request(`/reports/${kind}/${id}`)),
   create: async (kind: ReportKind, v: ReportInput, images: File[]) => {
@@ -120,6 +122,25 @@ export const reportService = {
     images.forEach((f) => form.append("images", f));
     return mapReport(await request(`/reports/${kind}`, { method: "POST", form }));
   },
+  /** Same as create, but reports upload progress (0 to 1). fetch cannot do this, so XMLHttpRequest is used. */
+  createWithProgress: (kind: ReportKind, v: ReportInput, images: File[], onProgress: (p: number) => void) =>
+    new Promise<Report>((resolve, reject) => {
+      const form = new FormData();
+      form.append("data", JSON.stringify(reportBody(kind, v)));
+      images.forEach((f) => form.append("images", f));
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_BASE_URL}/reports/${kind}`);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+      xhr.onerror = () => reject(new ApiError(0, "Cannot reach the server. Please check that the backend is running."));
+      xhr.onload = () => {
+        let body: any = null;
+        try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(mapReport(body));
+        else reject(new ApiError(xhr.status, body?.error?.message ?? "Request failed"));
+      };
+      xhr.send(form);
+    }),
   update: async (kind: ReportKind, id: string, v: ReportInput) => mapReport(await request(`/reports/${kind}/${id}`, { method: "PATCH", json: reportBody(kind, v) })),
   addImages: (kind: ReportKind, id: string, files: File[]) => {
     const form = new FormData();
@@ -148,6 +169,8 @@ export const claimService = {
   confirmReceipt: async (id: string) => mapClaim(await request(`/claims/${id}/confirm-receipt`, { method: "POST" })),
   dispute: async (id: string, note: string) => mapClaim(await request(`/claims/${id}/dispute`, { method: "POST", json: { note } })),
   messages: async (id: string): Promise<ClaimMessage[]> => (await request<any[]>(`/claims/${id}/messages`)).map((m) => ({ id: m.id, mine: m.mine, sender: m.sender_name, role: m.sender_role, body: m.body, at: m.created_at, read: m.read })),
+  reportMessage: (id: string, messageId: string, note: string) => request(`/claims/${id}/messages/${messageId}/report`, { method: "POST", json: { note } }),
+  blockMessages: (id: string) => request(`/claims/${id}/block-messages`, { method: "POST" }),
   send: (id: string, body: string) => request(`/claims/${id}/messages`, { method: "POST", json: { body } }),
 };
 
@@ -164,6 +187,10 @@ export interface Analytics {
   category_distribution: { category: string; count: number }[];
   match_status_counts: Record<string, number>;
   resolution_rate: number;
+  color_distribution: { color: string; count: number }[];
+  matches: { suggested: number; strong: number; potential: number; marked_valid: number; marked_invalid: number };
+  claims: { total: number; approved: number; confirmed_returns: number; approval_rate: number | null; avg_days_to_return: number | null };
+  ai_jobs: Record<string, number>;
 }
 export interface PlatformSettings {
   require_report_review: boolean; ai_enabled: boolean; storage_provider: string; email_configured: boolean; clip_model: string; text_model: string;
@@ -207,3 +234,11 @@ export interface AiStatus {
   weights: Record<string, number>; thresholds: Record<string, number>; max_candidates: number; max_date_gap_days: number;
 }
 export interface AiJob { id: string; kind: string; report_id: string; status: string; attempts: number; max_attempts: number; last_error: string | null; created_at: string; finished_at: string | null }
+
+export interface SavedSearchInput { name: string; kind: ReportKind; q?: string; category_id?: string; exclude_category_id?: string; color?: string; location?: string; notify: boolean }
+export const savedSearchService = {
+  list: () => request<SavedSearch[]>("/saved-searches"),
+  create: (b: SavedSearchInput) => request<SavedSearch>("/saved-searches", { method: "POST", json: b }),
+  setNotify: (id: string, notify: boolean) => request<SavedSearch>(`/saved-searches/${id}`, { method: "PATCH", json: { notify } }),
+  remove: (id: string) => request<void>(`/saved-searches/${id}`, { method: "DELETE" }),
+};

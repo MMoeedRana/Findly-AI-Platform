@@ -70,7 +70,9 @@ export interface Claim {
   canConfirmReceipt: boolean;
   canDispute: boolean;
   unreadMessages: number;
+  messagesBlocked: boolean;
 }
+export interface SavedSearch { id: string; name: string; kind: ReportKind; q: string | null; category_id: string | null; exclude_category_id: string | null; color: string | null; location: string | null; notify: boolean }
 export interface ClaimMessage { id: string; mine: boolean; sender: string; role: string; body: string; at: string; read: boolean }
 
 export interface AppNotification {

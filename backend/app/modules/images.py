@@ -3,7 +3,7 @@
 import logging
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
@@ -95,7 +95,7 @@ def delete_image(image_id: uuid.UUID, tasks: BackgroundTasks, user: User = Depen
 
 
 @router.get("/{image_id}/file")
-def image_file(image_id: uuid.UUID, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+def image_file(image_id: uuid.UUID, w: int | None = Query(None, ge=64, le=1200), user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     img = db.get(ItemImage, image_id)
     report = img and (img.lost_report or img.found_report)
     if not img or not report or not can_view(report, user):
@@ -104,9 +104,12 @@ def image_file(image_id: uuid.UUID, user: User | None = Depends(get_optional_use
     try:
         storage = get_storage()
         path = storage.path(img.storage_key)
-        if path:
+        if path and not w:
             return FileResponse(path, media_type=img.image_mime_type, headers=headers)
-        data = storage.read(img.storage_key)  # cloud storage: bytes are fetched with a signed request, after the privacy check above
+        data = path.read_bytes() if path else storage.read(img.storage_key)
+        if w:  # thumbnail: resized on the fly after the same privacy check, never stored publicly
+            data = _thumbnail(data, w)
+            return Response(data, media_type="image/jpeg", headers=headers)  # cloud storage: bytes are fetched with a signed request, after the privacy check above
     except StorageNotConfigured as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None
     except StorageError as exc:
@@ -114,3 +117,16 @@ def image_file(image_id: uuid.UUID, user: User | None = Depends(get_optional_use
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image file is missing") from None
     return Response(data, media_type=img.image_mime_type, headers=headers)
+
+
+def _thumbnail(data: bytes, width: int) -> bytes:
+    import io  # noqa: PLC0415
+
+    from PIL import Image  # noqa: PLC0415
+
+    with Image.open(io.BytesIO(data)) as im:
+        im = im.convert("RGB")
+        im.thumbnail((width, width * 3))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=80, optimize=True)
+        return out.getvalue()

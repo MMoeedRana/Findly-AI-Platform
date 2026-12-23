@@ -9,6 +9,7 @@ import { authService } from "@/lib/api";
 
 const prefs = [
   { key: "match", label: "Possible match alerts", text: "In-app notification when a similar report is found." },
+  { key: "saved", label: "Saved search alerts", text: "In-app notification when a new report matches one of your saved searches." },
   { key: "claim", label: "Claim updates", text: "In-app notification when a claim status changes." },
   { key: "email", label: "Email notifications", text: "Saved, but email is sent only when the server has an email provider configured." },
   { key: "hideName", label: "Hide my name on public reports", text: "Preference saved for future public views." },

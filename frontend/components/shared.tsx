@@ -8,7 +8,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, Card, Dialog, DialogTrigger, Input, Select, Skeleton, Textarea } from "@/components/ui";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { claimService, imageSrc } from "@/lib/api";
+import { claimService, imageSrc, thumbSrc } from "@/lib/api";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from "@/lib/schemas";
 import type { AppNotification, ClaimStatus, MatchLevel, MatchSuggestion, Report, ReportStatus } from "@/lib/types";
@@ -107,11 +107,11 @@ const categoryIcons: Record<string, LucideIcon> = {
   Electronics: Laptop, Wallets: Wallet, Bags: Briefcase, Documents: FileText, Keys: Key, Clothing: Shirt, Accessories: Gem,
 };
 
-export function ItemThumb({ category, kind, className, image }: { category: string; kind: Report["kind"]; className?: string; image?: string }) {
+export function ItemThumb({ category, kind, className, image, thumb }: { category: string; kind: Report["kind"]; className?: string; image?: string; thumb?: boolean }) {
   const Icon = categoryIcons[category] ?? PackageSearch;
   if (image) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={imageSrc(image)} alt={`${category} item`} className={cn("object-cover", className)} />;
+    return <img src={thumb ? thumbSrc(image) : imageSrc(image)} alt={`${category} item`} className={cn("object-cover", className)} />;
   }
   return (
     <div
@@ -131,7 +131,7 @@ export function ItemThumb({ category, kind, className, image }: { category: stri
 export function ItemCard({ report, href }: { report: Report; href?: string }) {
   return (
     <Card className="group overflow-hidden rounded-3xl shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-lift">
-      <div className="overflow-hidden"><ItemThumb category={report.category} kind={report.kind} image={report.images[0]?.url} className="h-44 w-full transition-transform duration-500 group-hover:scale-105" /></div>
+      <div className="overflow-hidden"><ItemThumb category={report.category} kind={report.kind} image={report.images[0]?.url} thumb className="h-44 w-full transition-transform duration-500 group-hover:scale-105" /></div>
       <div className="space-y-2 p-4">
         <div className="flex items-center justify-between gap-2">
           <Badge tone={report.kind === "lost" ? "indigo" : "teal"}>{report.kind === "lost" ? "Lost" : "Found"}</Badge>
@@ -231,6 +231,7 @@ export function FormField({ label, error, hint, children, optional }: { label: s
 /* ---------- Image upload with preview ---------- */
 export function ImageUpload({ files, onChange, error }: { files: File[]; onChange: (f: File[]) => void; error?: string }) {
   const [localError, setLocalError] = React.useState("");
+  const [over, setOver] = React.useState(false);
   const previews = React.useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
   React.useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
 
@@ -250,9 +251,10 @@ export function ImageUpload({ files, onChange, error }: { files: File[]; onChang
 
   return (
     <div>
-      <label className="flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center transition-colors hover:border-indigo-brand hover:bg-indigo-50/40">
+      <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); }}
+        className={cn("flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-4 py-8 text-center transition-colors hover:border-indigo-brand hover:bg-indigo-50/40", over ? "border-indigo-brand bg-indigo-50" : "border-slate-300 bg-slate-50")}>
         <ImagePlus className="h-8 w-8 text-indigo-brand" />
-        <span className="mt-2 text-sm font-semibold text-slate-800">Click to upload images</span>
+        <span className="mt-2 text-sm font-semibold text-slate-800">Drag photos here or click to upload</span>
         <span className="mt-1 text-xs text-muted">JPEG, PNG or WebP, up to 5 MB each, maximum {MAX_IMAGES} images</span>
         <input
           type="file"
