@@ -6,7 +6,7 @@ Smart lost and found system for a university FYP. Phase 1 (UI, schema) and Phase
 - `frontend/` Next.js 16 App Router, TypeScript, Tailwind 4. Route groups `(public)`, `(auth)`, `(user)`, `(admin)/admin`.
   - `lib/api.ts` is the only data layer (cookie auth, typed services). `lib/schemas.ts` Zod, `lib/types.ts` types.
   - `components/`: `ui.tsx`, `layout.tsx`, `shared.tsx`, `forms.tsx`, `report-form.tsx`, `auth.tsx` (AuthGuard, useMe). Reuse these, keep file count low.
-- `backend/` FastAPI. `app/modules/*` routers (52 endpoints under `/api/v1`, incl. `branding.py`), `app/services/*` (storage, embeddings, matching, reports, records, emailer), `app/models.py`, `app/schemas.py`, `alembic/` (0001 to 0003), `tests/`.
+- `backend/` FastAPI. `app/modules/*` routers (64 endpoints under `/api/v1`, incl. `branding.py`), `app/services/*` (storage, embeddings, matching, reports, records, emailer), `app/models.py`, `app/schemas.py`, `alembic/` (0001 to 0004), `tests/`.
 - `screenshots/laptop|mobile` full-page captures. `docs/` holds two Word documents: `Findly_AI_FYP_Proposal.docx` (GCUF proposal/SRS format) and `Findly_AI_Final_Report.docx` (GCUF final report format).
 
 ## Commands
@@ -24,5 +24,11 @@ Smart lost and found system for a university FYP. Phase 1 (UI, schema) and Phase
 - Secrets only in `.env` (gitignored). Only `.env.example` is committed.
 - Demo data (`--demo`) is flagged `is_demo` and must be labeled as demo.
 
+- Handover: approved claim -> finder `POST /claims/{id}/handover` (handover_pending) -> claimant `POST /claims/{id}/confirm-receipt` (completed, both reports resolved). The finder cannot complete alone; only admins can force completion. Status changes go to append-only `claim_events`; claim messages in `claim_messages`.
+- AI jobs: `processing_jobs` table (`services/jobs.py`). `WORKER_MODE=inline` (API runs jobs) or `external` (run `python -m app.worker`). One queued job per report, retry limit, stale-job recovery. Admin page `/admin/ai`.
+- Attributes: `services/attributes.py` (color families, related categories, contradiction cap). Photos get a perceptual hash; duplicates inside a report are rejected.
+- Branding also has a logo and favicon (uploaded through `/admin/branding/logo|favicon`, re-encoded to PNG, stored as data URI).
+- UI: framer-motion via `components/motion.tsx`; form controls use one border plus ring (global focus outline lives in `@layer base`). Demo photos are real ImageNet photographs in `backend/app/demo_images` and `frontend/public/demo`; `python -m app.seed --demo` runs them through the real pipeline, `--reset-demo` removes them.
+
 ## Known limitations
-No SMTP configured by default (reset email and contact form do not deliver), Cloudinary adapter not yet run against a live account, in-memory single-process rate limiter, background tasks are in-process, matching quality not evaluated on real data, not production-ready.
+No SMTP configured by default (reset email and contact form do not deliver), Cloudinary adapter not yet run against a live account, in-memory single-process rate limiter, worker not load-tested, no saved searches, map picker, message abuse reporting or email delivery, matching quality not evaluated on real data, not production-ready.
