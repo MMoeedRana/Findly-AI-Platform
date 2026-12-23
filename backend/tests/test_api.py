@@ -146,7 +146,17 @@ def test_end_to_end_match_claim_resolve(make_client, category_id, env):
     assert owner.post(f"/api/v1/claims/{cid}/respond", json={"message": "Student card number ends in 42"}).json()["status"] == "under_review"
     assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "approved"}).json()["status"] == "approved"
     assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "under_review"}).status_code == 409  # invalid transition
-    assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "completed"}).json()["status"] == "completed"
+    # the finder cannot complete a claim alone; both sides must confirm the handover
+    assert finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "completed"}).status_code == 409
+    assert owner.post(f"/api/v1/claims/{cid}/handover").status_code == 403  # only the finder marks the handover
+    assert owner.post(f"/api/v1/claims/{cid}/confirm-receipt").status_code == 409  # nothing to confirm yet
+    h = finder.post(f"/api/v1/claims/{cid}/handover").json()
+    assert h["status"] == "handover_pending" and h["handed_over_at"]
+    assert finder.post(f"/api/v1/claims/{cid}/confirm-receipt").status_code == 403  # the finder cannot confirm for the owner
+    assert owner.get(f"/api/v1/reports/lost/{lost['id']}").json()["status"] == "claimed"
+    done = owner.post(f"/api/v1/claims/{cid}/confirm-receipt").json()
+    assert done["status"] == "completed" and done["received_at"]
+    assert [e["event"] for e in done["timeline"]][0] == "Claim submitted" and done["timeline"][-1]["event"].startswith("Receipt confirmed")
     assert owner.get(f"/api/v1/reports/lost/{lost['id']}").json()["status"] == "resolved"
     assert finder.get(f"/api/v1/reports/found/{found['id']}").json()["status"] == "resolved"
     # admin dashboard reflects it
@@ -368,3 +378,32 @@ def test_local_images_still_work_after_switching_to_cloudinary(make_client, cate
     path = url if url.startswith("/") else "/" + url.split("/api/v1", 1)[-1]
     use_cloudinary(monkeypatch, s); FakeCloud(monkeypatch)
     assert a.get(path).status_code == 200  # served from the old local file, no cloud call needed
+
+
+def test_claim_messages_dispute_and_admin_override(make_client, category_id):
+    owner, finder, lost, found = full_flow(make_client, category_id)
+    stranger = make_client()
+    stranger.signup("Sam Stranger", "sam2@example.com")
+    mid = owner.get("/api/v1/matches").json()["items"][0]["id"]
+    cid = owner.post("/api/v1/claims", json={"match_id": mid, "message": "This is my wallet, I lost it", "private_verification_details": "card"}).json()["id"]
+    # messages: only the two parties (and admins) can read or write
+    assert owner.post(f"/api/v1/claims/{cid}/messages", json={"body": "When can we meet?"}).status_code == 201
+    assert stranger.get(f"/api/v1/claims/{cid}/messages").status_code == 404
+    assert stranger.post(f"/api/v1/claims/{cid}/messages", json={"body": "hello"}).status_code == 404
+    assert finder.get(f"/api/v1/claims/{cid}").json()["unread_messages"] == 1
+    msgs = finder.get(f"/api/v1/claims/{cid}/messages").json()
+    assert msgs[0]["body"] == "When can we meet?" and msgs[0]["mine"] is False and msgs[0]["sender_role"] == "claimant"
+    assert finder.get(f"/api/v1/claims/{cid}").json()["unread_messages"] == 0  # reading marks as read
+    finder.patch(f"/api/v1/claims/{cid}/review", json={"status": "approved"})
+    finder.post(f"/api/v1/claims/{cid}/handover")
+    # dispute needs a reason, can be raised once, and an administrator settles it
+    assert owner.post(f"/api/v1/claims/{cid}/dispute", json={"note": "no"}).status_code == 422
+    assert owner.post(f"/api/v1/claims/{cid}/dispute", json={"note": "I never received the item"}).json()["disputed"] is True
+    assert owner.post(f"/api/v1/claims/{cid}/dispute", json={"note": "I never received the item"}).status_code == 409
+    admin = make_client()
+    admin.login("admin@example.com", "Admin12345")
+    assert admin.get(f"/api/v1/claims/{cid}/messages").status_code == 200
+    r = admin.patch(f"/api/v1/admin/claims/{cid}", json={"status": "rejected", "note": "Item not received"}).json()
+    assert r["status"] == "rejected"
+    assert owner.get(f"/api/v1/reports/lost/{lost['id']}").json()["status"] == "active"
+    assert owner.post(f"/api/v1/claims/{cid}/messages", json={"body": "still there?"}).status_code == 409  # closed

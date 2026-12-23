@@ -9,11 +9,11 @@ import { cn } from "@/lib/utils";
 
 /* ---------- Button ---------- */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold transition-all active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
   {
     variants: {
       variant: {
-        primary: "bg-navy-900 text-white hover:bg-navy-800",
+        primary: "bg-navy-900 text-white shadow-sm hover:bg-navy-800 hover:shadow-md",
         accent: "bg-teal-brand text-white hover:bg-teal-700",
         indigo: "bg-indigo-brand text-white hover:bg-indigo-700",
         outline: "border border-border bg-white text-slate-800 hover:bg-slate-50",
@@ -37,7 +37,7 @@ export function Button({ className, variant, size, asChild, ...props }: ButtonPr
 
 /* ---------- Form controls ---------- */
 const controlClass =
-  "w-full rounded-xl border border-border bg-card px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-brand focus:outline-none focus:ring-2 focus:ring-indigo-brand/20 disabled:bg-slate-50";
+  "w-full rounded-xl border border-border bg-card px-3.5 shadow-[inset_0_1px_0_rgb(15_23_42/0.02)] text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-shadow focus:border-indigo-brand focus:ring-4 focus:ring-indigo-brand/15 disabled:bg-slate-50";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => <input ref={ref} className={cn(controlClass, "h-11", className)} {...props} />,

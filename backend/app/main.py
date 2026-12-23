@@ -42,6 +42,7 @@ async def unhandled_error(_: Request, exc: Exception):
 api_v1 = APIRouter(prefix="/api/v1")
 for module in (auth, users, reports, images, matching, claims, notifications, admin, branding):
     api_v1.include_router(module.router)
+api_v1.include_router(reports.stats_router)
 app.include_router(api_v1)
 
 

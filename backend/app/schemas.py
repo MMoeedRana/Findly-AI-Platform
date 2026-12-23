@@ -214,6 +214,12 @@ class ClaimRespond(BaseModel):
     message: str = Field(min_length=3, max_length=1000)
 
 
+class ClaimEventOut(BaseModel):
+    event: str
+    actor_role: str
+    created_at: datetime
+
+
 class ClaimOut(BaseModel):
     id: uuid.UUID
     match_id: uuid.UUID
@@ -226,6 +232,34 @@ class ClaimOut(BaseModel):
     can_review: bool
     created_at: datetime
     updated_at: datetime
+    timeline: list[ClaimEventOut] = []
+    handed_over_at: datetime | None = None
+    received_at: datetime | None = None
+    disputed: bool = False
+    dispute_note: str | None = None
+    can_mark_handover: bool = False
+    can_confirm_receipt: bool = False
+    can_dispute: bool = False
+    unread_messages: int = 0
+    role: Literal["claimant", "finder", "admin"] = "claimant"
+
+
+class DisputeRequest(BaseModel):
+    note: str = Field(min_length=5, max_length=500)
+
+
+class MessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    mine: bool
+    sender_name: str
+    sender_role: Literal["claimant", "finder", "admin"]
+    body: str
+    created_at: datetime
+    read: bool
 
 
 class NotificationOut(ORMModel):

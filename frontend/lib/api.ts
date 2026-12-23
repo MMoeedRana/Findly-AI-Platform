@@ -1,6 +1,6 @@
 // Typed service layer for the FastAPI backend. Components never call fetch directly.
 import type {
-  AppNotification, Branding, Category, Claim, ClaimStatus, MatchSuggestion, Paged, Report, ReportKind, ReportStatus, UserRecord,
+  AppNotification, Branding, Category, Claim, ClaimMessage, ClaimStatus, MatchSuggestion, Paged, Report, ReportKind, ReportStatus, UserRecord,
 } from "./types";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
@@ -59,6 +59,8 @@ const mapMatch = (m: any): MatchSuggestion => ({
 const mapClaim = (c: any): Claim => ({
   id: c.id, matchId: c.match_id, itemTitle: c.item_title, created: c.created_at, status: c.status, message: c.message, details: c.private_verification_details ?? undefined,
   note: c.reviewer_note ?? undefined, claimant: c.claimant_name ?? undefined, canReview: c.can_review,
+  role: c.role, timeline: (c.timeline ?? []).map((e: any) => ({ event: e.event, actor: e.actor_role, at: e.created_at })), handedOverAt: c.handed_over_at ?? undefined, receivedAt: c.received_at ?? undefined,
+  disputed: !!c.disputed, disputeNote: c.dispute_note ?? undefined, canMarkHandover: !!c.can_mark_handover, canConfirmReceipt: !!c.can_confirm_receipt, canDispute: !!c.can_dispute, unreadMessages: c.unread_messages ?? 0,
 });
 const mapUser = (u: any): UserRecord => ({
   id: u.id, name: u.full_name, email: u.email, role: u.role, status: u.account_status, reports: u.report_count ?? 0, joined: u.created_at, phone: u.phone ?? undefined,
@@ -142,6 +144,11 @@ export const claimService = {
   received: async (page = 1) => paged(await request(`/claims/received${qs({ page })}`), mapClaim),
   review: async (id: string, status: string, note?: string) => mapClaim(await request(`/claims/${id}/review`, { method: "PATCH", json: { status, note: note || null } })),
   respond: async (id: string, message: string) => mapClaim(await request(`/claims/${id}/respond`, { method: "POST", json: { message } })),
+  handover: async (id: string) => mapClaim(await request(`/claims/${id}/handover`, { method: "POST" })),
+  confirmReceipt: async (id: string) => mapClaim(await request(`/claims/${id}/confirm-receipt`, { method: "POST" })),
+  dispute: async (id: string, note: string) => mapClaim(await request(`/claims/${id}/dispute`, { method: "POST", json: { note } })),
+  messages: async (id: string): Promise<ClaimMessage[]> => (await request<any[]>(`/claims/${id}/messages`)).map((m) => ({ id: m.id, mine: m.mine, sender: m.sender_name, role: m.sender_role, body: m.body, at: m.created_at, read: m.read })),
+  send: (id: string, body: string) => request(`/claims/${id}/messages`, { method: "POST", json: { body } }),
 };
 
 export const notificationService = {
@@ -185,4 +192,9 @@ export const brandingService = {
   get: () => request<Branding>("/branding"),
   save: (b: Branding) => request<Branding>("/admin/branding", { method: "PUT", json: b }),
   reset: () => request<Branding>("/admin/branding/reset", { method: "POST" }),
+  upload: (field: "logo" | "favicon", file: File) => { const form = new FormData(); form.append("file", file); return request<Branding>(`/admin/branding/${field}`, { method: "POST", form }); },
+  remove: (field: "logo" | "favicon") => request<Branding>(`/admin/branding/${field}`, { method: "DELETE" }),
 };
+
+export interface PublicStats { lost_reports: number; found_reports: number; returned: number; suggested_matches: number }
+export const statsService = { publicStats: () => request<PublicStats>("/stats/public") };

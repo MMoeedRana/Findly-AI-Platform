@@ -13,7 +13,8 @@ const NEXT: Record<string, { label: string; status: ClaimStatus }[]> = {
   pending: [{ label: "Review", status: "under_review" }, { label: "Request info", status: "more_info" }, { label: "Approve", status: "approved" }, { label: "Reject", status: "rejected" }],
   under_review: [{ label: "Request info", status: "more_info" }, { label: "Approve", status: "approved" }, { label: "Reject", status: "rejected" }],
   more_info: [{ label: "Review", status: "under_review" }, { label: "Reject", status: "rejected" }],
-  approved: [{ label: "Mark completed", status: "completed" }, { label: "Reject", status: "rejected" }],
+  approved: [{ label: "Force complete (admin)", status: "completed" }, { label: "Reject", status: "rejected" }],
+  handover_pending: [{ label: "Force complete (dispute)", status: "completed" }, { label: "Reject", status: "rejected" }],
 };
 
 export default function AdminClaims() {

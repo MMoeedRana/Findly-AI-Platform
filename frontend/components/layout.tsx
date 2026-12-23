@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   BarChart3, Bell, ClipboardList, FileSearch, Flag, Gavel, Home, LayoutDashboard, LogOut, Menu, PackageCheck, PackageSearch,
@@ -28,12 +29,17 @@ function BrandAnchor({ link, ...props }: { link: BrandLink } & Omit<React.Compon
 }
 
 export function Logo({ light }: { light?: boolean }) {
-  const { name } = useBrand();
+  const { name, logo } = useBrand();
   return (
-    <Link href="/" className="flex items-center gap-2 font-bold" aria-label={`${name} home`}>
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-brand to-teal-brand text-white">
-        <Search className="h-5 w-5" />
-      </span>
+    <Link href="/" className="group flex items-center gap-2.5 font-bold" aria-label={`${name} home`}>
+      {logo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logo} alt="" className="h-9 w-9 rounded-xl object-contain" />
+      ) : (
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-brand to-teal-brand text-white shadow-md shadow-indigo-brand/30 transition-transform group-hover:rotate-6">
+          <Search className="h-5 w-5" />
+        </span>
+      )}
       <span className={cn("text-lg tracking-tight", light ? "text-white" : "text-foreground")}>{name}</span>
     </Link>
   );
@@ -42,49 +48,57 @@ export function Logo({ light }: { light?: boolean }) {
 export function Navbar() {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
+  const [scrolled, setScrolled] = React.useState(false);
   const { data: me } = useMe();
   const publicLinks = useBrand().links.public.filter((x) => x.visible);
+  React.useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
   const authLinks = me ? (
     <Button asChild size="sm"><Link href="/dashboard">Dashboard</Link></Button>
   ) : (
     <>
       <Button asChild variant="ghost" size="sm"><Link href="/login">Log in</Link></Button>
-      <Button asChild size="sm"><Link href="/register">Get started</Link></Button>
+      <Button asChild size="sm" variant="indigo" className="shadow-md shadow-indigo-brand/25"><Link href="/register">Get started</Link></Button>
     </>
   );
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+    <header className={cn("sticky top-0 z-40 border-b bg-white/80 backdrop-blur-xl transition-shadow", scrolled ? "border-border shadow-soft" : "border-transparent")}>
+      <div className="flex h-16 items-center justify-between px-3 sm:px-5 lg:px-8">
         <Logo />
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
-          {publicLinks.map((l) => (
-            <BrandAnchor
-              key={l.href}
-              link={l}
-              className={cn(
-                "rounded-lg px-3 py-2 text-sm font-medium",
-                pathname === l.href ? "bg-slate-100 text-foreground" : "text-slate-600 hover:text-foreground",
-              )}
-            >
-              {l.label}
-            </BrandAnchor>
-          ))}
+        <nav className="hidden items-center gap-1 rounded-full border border-border bg-white/70 p-1 md:flex" aria-label="Main">
+          {publicLinks.map((l) => {
+            const active = pathname === l.href;
+            return (
+              <BrandAnchor key={l.href} link={l} className={cn("relative rounded-full px-4 py-1.5 text-sm font-medium transition-colors", active ? "text-white" : "text-slate-600 hover:text-foreground")}>
+                {active && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-navy-900" transition={{ type: "spring", stiffness: 380, damping: 30 }} />}
+                <span className="relative">{l.label}</span>
+              </BrandAnchor>
+            );
+          })}
         </nav>
         <div className="hidden items-center gap-2 md:flex">{authLinks}</div>
-        <button className="cursor-pointer rounded-lg p-2 md:hidden" aria-label="Toggle menu" onClick={() => setOpen(!open)}>
+        <button className="cursor-pointer rounded-lg p-2 md:hidden" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
       </div>
-      {open && (
-        <div className="border-t border-border bg-white px-4 pb-4 md:hidden">
-          {publicLinks.map((l) => (
-            <BrandAnchor key={l.href} link={l} onClick={() => setOpen(false)} className="block rounded-lg px-3 py-3 text-sm font-medium text-slate-700">
-              {l.label}
-            </BrandAnchor>
-          ))}
-          <div className="mt-2 flex gap-2">{authLinks}</div>
-        </div>
-      )}
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden border-t border-border bg-white md:hidden">
+            <div className="px-4 pb-4">
+              {publicLinks.map((l) => (
+                <BrandAnchor key={l.href} link={l} onClick={() => setOpen(false)} className={cn("block rounded-lg px-3 py-3 text-sm font-medium", pathname === l.href ? "bg-slate-100 text-foreground" : "text-slate-700")}>
+                  {l.label}
+                </BrandAnchor>
+              ))}
+              <div className="mt-2 flex gap-2">{authLinks}</div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }
@@ -93,7 +107,7 @@ export function Footer() {
   const brand = useBrand();
   return (
     <footer className="bg-navy-950 text-slate-300">
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-4">
+      <div className="mx-auto grid max-w-[1440px] gap-8 px-4 py-12 sm:px-6 md:grid-cols-4">
         <div className="md:col-span-2">
           <Logo light />
           <p className="mt-3 max-w-sm text-sm text-slate-400">{brand.tagline}</p>

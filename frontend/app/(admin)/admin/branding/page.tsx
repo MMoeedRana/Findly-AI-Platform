@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { applyColors, contrast, DEFAULT_BRAND } from "@/components/brand";
@@ -57,6 +57,30 @@ function ColorRow({ k, value, onChange, bg }: { k: BrandColorKey; value: string;
   );
 }
 
+function ImageSlot({ field, label, hint, value, onDone }: { field: "logo" | "favicon"; label: string; hint: string; value?: string | null; onDone: (b: Branding) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const up = useMutation({ mutationFn: (f: File) => brandingService.upload(field, f), onSuccess: (b) => { onDone(b); } });
+  const rm = useMutation({ mutationFn: () => brandingService.remove(field), onSuccess: (b) => { onDone(b); } });
+  return (
+    <div className="flex items-center gap-4 rounded-xl border border-border p-4">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-50 ring-1 ring-border">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {value ? <img src={value} alt={`${label} preview`} className="max-h-14 max-w-14 object-contain" /> : <span className="text-xs text-muted">Default</span>}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-foreground">{label}</p>
+        <p className="text-xs text-muted">{hint}</p>
+        {(up.isError || rm.isError) && <p role="alert" className="mt-1 text-xs text-red-600">{((up.error ?? rm.error) as Error).message}</p>}
+        <div className="mt-2 flex gap-2">
+          <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp,image/x-icon" className="sr-only" aria-label={`Upload ${label}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) up.mutate(f); e.target.value = ""; }} />
+          <Button size="sm" variant="outline" type="button" disabled={up.isPending} onClick={() => ref.current?.click()}>{up.isPending ? "Uploading..." : value ? "Replace" : "Upload"}</Button>
+          {value && <Button size="sm" variant="ghost" type="button" disabled={rm.isPending} onClick={() => rm.mutate()}>Remove</Button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminBranding() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["branding"], queryFn: brandingService.get });
@@ -88,6 +112,14 @@ export default function AdminBranding() {
       <PageHeader title="Branding" description="Change the platform name, every color and the navigation links. Colors preview live; nothing changes for other users until you save."
         actions={<ConfirmDialog trigger={<Button variant="outline"><RotateCcw className="h-4 w-4" /> Reset to defaults</Button>} title="Reset branding?" description="The name, colors and links go back to the original Findly AI defaults for everyone." confirmLabel="Reset" onConfirm={() => reset.mutate()} />} />
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="space-y-4 p-6 lg:col-span-2">
+          <h2 className="text-lg font-bold text-foreground">Logo and favicon</h2>
+          <p className="text-sm text-muted">Images are checked, stripped of metadata and resized on the server. They apply immediately for everyone and are separate from the Save button below.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ImageSlot field="logo" label="Logo" hint="PNG, JPEG or WebP, shown at 36 px. Max 2 MB." value={q.data?.logo} onDone={(b) => qc.setQueryData(["branding"], b)} />
+            <ImageSlot field="favicon" label="Favicon" hint="Square image for the browser tab. Max 2 MB." value={q.data?.favicon} onDone={(b) => qc.setQueryData(["branding"], b)} />
+          </div>
+        </Card>
         <Card className="space-y-4 p-6">
           <h2 className="text-lg font-bold text-foreground">Platform name and text</h2>
           <FormField label="Platform name" error={draft.name.trim().length < 2 ? "At least 2 characters" : undefined}>

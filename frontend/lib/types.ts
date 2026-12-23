@@ -1,6 +1,6 @@
 export type ReportKind = "lost" | "found";
 export type ReportStatus = "active" | "matched" | "claimed" | "resolved" | "closed" | "pending_review" | "hidden";
-export type ClaimStatus = "pending" | "under_review" | "more_info" | "approved" | "rejected" | "completed";
+export type ClaimStatus = "pending" | "under_review" | "more_info" | "approved" | "handover_pending" | "rejected" | "completed";
 export type MatchLevel = "strong" | "potential" | "low";
 export type UserStatus = "active" | "suspended";
 export type NotificationType = "match" | "claim" | "report";
@@ -60,7 +60,18 @@ export interface Claim {
   note?: string;
   claimant?: string;
   canReview: boolean;
+  role: "claimant" | "finder" | "admin";
+  timeline: { event: string; actor: string; at: string }[];
+  handedOverAt?: string;
+  receivedAt?: string;
+  disputed: boolean;
+  disputeNote?: string;
+  canMarkHandover: boolean;
+  canConfirmReceipt: boolean;
+  canDispute: boolean;
+  unreadMessages: number;
 }
+export interface ClaimMessage { id: string; mine: boolean; sender: string; role: string; body: string; at: string; read: boolean }
 
 export interface AppNotification {
   id: string;
@@ -112,4 +123,6 @@ export interface Branding {
   footer_text: string;
   colors: Record<BrandColorKey, string>;
   links: { public: BrandLink[]; user: BrandLink[]; admin: BrandLink[] };
+  logo?: string | null;
+  favicon?: string | null;
 }

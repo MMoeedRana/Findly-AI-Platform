@@ -30,7 +30,7 @@ function Search() {
   const go = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setPage(1); };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
       <PageHeader title="Search reports" description="Browse lost and found reports. Only approximate locations are shown. Log in to view full details." />
       <div className="mb-4"><Tabs value={kind} onChange={go(setKind)} options={[{ value: "found", label: "Found items" }, { value: "lost", label: "Lost items" }]} /></div>
       <FilterBar>

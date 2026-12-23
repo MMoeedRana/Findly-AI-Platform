@@ -85,6 +85,7 @@ const claimTone: Record<ClaimStatus, { label: string; tone: React.ComponentProps
   under_review: { label: "Under review", tone: "blue" },
   more_info: { label: "More information required", tone: "indigo" },
   approved: { label: "Approved", tone: "green" },
+  handover_pending: { label: "Handover pending", tone: "amber" },
   rejected: { label: "Rejected", tone: "red" },
   completed: { label: "Completed", tone: "teal" },
 };

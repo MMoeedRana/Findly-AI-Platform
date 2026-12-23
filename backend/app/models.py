@@ -59,6 +59,7 @@ class ClaimStatus(str, enum.Enum):
     under_review = "under_review"
     more_info = "more_info"
     approved = "approved"
+    handover_pending = "handover_pending"
     rejected = "rejected"
     completed = "completed"
 
@@ -71,6 +72,8 @@ class NotificationType(str, enum.Enum):
     more_info_requested = "more_info_requested"
     report_status_changed = "report_status_changed"
     item_resolved = "item_resolved"
+    handover_update = "handover_update"
+    claim_message = "claim_message"
 
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
@@ -199,8 +202,37 @@ class Claim(TimestampMixin, Base):
     private_verification_details: Mapped[str | None] = mapped_column(Text)  # reviewers only
     status: Mapped[ClaimStatus] = mapped_column(_enum(ClaimStatus, "claim_status"), default=ClaimStatus.pending, index=True)
     admin_notes: Mapped[str | None] = mapped_column(Text)  # reviewer message, visible to the claimant
+    handed_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # finder says the item was handed over
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # claimant confirms they received it
+    disputed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dispute_note: Mapped[str | None] = mapped_column(Text)
     match: Mapped[Match] = relationship()
     claimant: Mapped[User] = relationship()
+    events: Mapped[list["ClaimEvent"]] = relationship(order_by="ClaimEvent.created_at", back_populates="claim", cascade="all, delete-orphan", lazy="selectin")
+
+
+class ClaimEvent(Base):
+    """Append-only history of claim status changes. Rows are only ever inserted."""
+    __tablename__ = "claim_events"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    claim_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    actor_role: Mapped[str] = mapped_column(String(16))  # claimant | finder | admin | system
+    event: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    claim: Mapped[Claim] = relationship(back_populates="events")
+
+
+class ClaimMessage(Base):
+    """Messages inside a claim. Only the claimant, the finder and administrators can read or write them."""
+    __tablename__ = "claim_messages"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    claim_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
+    sender_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sender: Mapped[User] = relationship()
 
 
 class Notification(Base):

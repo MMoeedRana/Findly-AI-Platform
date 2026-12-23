@@ -58,6 +58,14 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   React.useEffect(() => { applyColors(brand.colors); }, [brand.colors]);
   React.useEffect(() => {
+    // Replace every existing icon link with the configured favicon (or restore the default one).
+    document.querySelectorAll("link[rel~='icon']").forEach((n) => n.remove());
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.href = brand.favicon || "/favicon.ico";
+    document.head.appendChild(link);
+  }, [brand.favicon]);
+  React.useEffect(() => {
     // Page titles come from static metadata that says "Findly AI"; show the configured name instead.
     const t = window.setTimeout(() => { document.title = document.title.replace(/Findly AI/g, brand.name); }, 50);
     return () => window.clearTimeout(t);

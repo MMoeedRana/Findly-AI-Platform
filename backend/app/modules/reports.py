@@ -12,13 +12,24 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
-from app.models import Claim, EmbeddingStatus, ItemCategory, Match, ReportStatus, User
+from app.models import Claim, EmbeddingStatus, FoundItemReport, ItemCategory, LostItemReport, Match, ReportStatus, User
 from app.modules.images import delete_files, save_images
 from app.schemas import (CloseRequest, FoundReportCreate, FoundReportUpdate, Kind, LostReportCreate, LostReportUpdate, Page, ReportOut)
 from app.services.records import audit
 from app.services.reports import EDITABLE, PUBLIC_STATUSES, can_view, get_owned, get_report, model_for, run_processing, to_out
 
 router = APIRouter(prefix="/reports", tags=["reports"])
+stats_router = APIRouter(tags=["reports"])
+
+
+@stats_router.get("/stats/public")
+def public_stats(db: Session = Depends(get_db)):
+    """Aggregate counts only, for the landing page. Demonstration records are excluded so the numbers are never inflated by seed data."""
+    def n(model, *where):
+        return db.scalar(select(func.count()).select_from(model).where(*where)) or 0
+    return {"lost_reports": n(LostItemReport, LostItemReport.is_demo.is_(False)), "found_reports": n(FoundItemReport, FoundItemReport.is_demo.is_(False)),
+            "returned": n(LostItemReport, LostItemReport.is_demo.is_(False), LostItemReport.status == ReportStatus.resolved),
+            "suggested_matches": n(Match, Match.lost_report_id.in_(select(LostItemReport.id).where(LostItemReport.is_demo.is_(False))))}
 
 
 def _page(db: Session, q, kind: str, viewer: User | None, page: int, size: int) -> Page[ReportOut]:

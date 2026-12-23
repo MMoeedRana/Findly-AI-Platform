@@ -98,7 +98,7 @@ def list_claims(claim_status: ClaimStatus | None = None, page: int = Query(1, ge
     if claim_status:
         stmt = stmt.where(Claim.status == claim_status)
     items, total, pages = _paginate(db.scalars(stmt.order_by(Claim.created_at.desc())).all(), page, page_size)
-    return Page(items=[claim_out(c, admin) for c in items], total=total, page=page, page_size=page_size, pages=pages)
+    return Page(items=[claim_out(c, admin, db) for c in items], total=total, page=page, page_size=page_size, pages=pages)
 
 
 @router.patch("/claims/{claim_id}", response_model=ClaimOut)
@@ -108,7 +108,7 @@ def review_any_claim(claim_id: uuid.UUID, body: ClaimReview, admin: User = Depen
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Claim not found")
     apply_review(db, claim, admin, body.status, body.note)
     db.commit()
-    return claim_out(claim, admin)
+    return claim_out(claim, admin, db)
 
 
 # ---------- matches ----------
